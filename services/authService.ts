@@ -1,9 +1,9 @@
 
 // services/authService.ts
-// v6.50 - 2026-07-03 - 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）
+// v6.51 - 2026-07-03 - 古いローカルストレージのデフォルト値が原因で初期パスワードが弾かれるバグを修正
 import { STORAGE_KEYS } from '../constants';
 
-export const AUTH_VERSION = "6.50";
+export const AUTH_VERSION = "6.51";
 
 const DEFAULT_PASSWORDS = ['1qazxcv', 'banban2026', 'nomusan1010'];
 
@@ -19,11 +19,12 @@ export const getStoredPasswords = (): string[] => {
 
 export const checkPassword = (password: string): boolean => {
     const savedPassword = localStorage.getItem(STORAGE_KEYS.ADMIN_PASSWORD);
-    if (savedPassword) {
-        // 独自設定されたカスタムパスワードがある場合はそれを最優先（初期パスワードでのログインは不可にする）
+    if (savedPassword && !DEFAULT_PASSWORDS.includes(savedPassword)) {
+        // 独自設定されたカスタムパスワード（デフォルト定義外）がある場合はそれを最優先（初期パスワードでのログインは不可にする）
         return savedPassword === password;
     }
-    // 未設定またはリセット時は、環境変数（またはデフォルト定義の3つ）のいずれかに一致すれば許可
+    // 未設定またはリセット時、あるいは保存されているのがデフォルト定義内のパスワードである場合は、
+    // 環境変数（またはデフォルト定義の3つ）のいずれかに一致すれば許可
     return getStoredPasswords().includes(password);
 };
 

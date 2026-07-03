@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.50 - 2026-07-03 - 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）
-export const APP_VERSION = "6.50";
+// v6.51 - 2026-07-03 - 古いローカルストレージのデフォルト値が原因で初期パスワードが弾かれるバグを修正
+export const APP_VERSION = "6.51";
 
 /**
  * AI Service Configuration

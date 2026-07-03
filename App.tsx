@@ -1,5 +1,5 @@
 
-// App.tsx - v6.50 - 2026-07-03 - 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）
+// App.tsx - v6.51 - 2026-07-03 - 古いローカルストレージのデフォルト値が原因で初期パスワードが弾かれるバグを修正
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

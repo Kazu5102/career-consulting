@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.50B",
-  "description": "Secure AI Architecture v6.50: 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）",
-  "version": "6.50",
+  "name": "Career Consulting_6.51B",
+  "description": "Secure AI Architecture v6.51: 古いローカルストレージのデフォルト値が原因で初期パスワードが弾かれるバグを修正",
+  "version": "6.51",
   "prompt": "",
   "D7": [],
   "Yp": []
