@@ -1,13 +1,15 @@
 
 // services/authService.ts
-// v5.93 - 2026-05-24 - Model Upgrade - Version Sync
-const DEFAULT_PASSWORD = '1qazxcv';
+// v6.49 - 2026-07-03 - パスワード設定の追加（1qazxcv, banban2026, nomusan1010のサポート）
+export const AUTH_VERSION = "6.49";
+
+const DEFAULT_PASSWORDS = ['1qazxcv', 'banban2026', 'nomusan1010'];
 
 export const getStoredPasswords = (): string[] => {
     // 環境変数が設定されていない場合はデフォルトを使用
     const envPassword = import.meta.env.VITE_ADMIN_PASSWORD;
     if (!envPassword) {
-        return [DEFAULT_PASSWORD];
+        return DEFAULT_PASSWORDS;
     }
     // カンマ区切りで複数のパスワードを配列として返す
     return envPassword.split(',').map((p: string) => p.trim()).filter((p: string) => p.length > 0);

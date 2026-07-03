@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
-export const APP_VERSION = "6.59";
+// v6.49 - 2026-07-03 - パスワード設定の更新（1qazxcv, banban2026, nomusan1010をサポート）に伴うバージョンアップ
+export const APP_VERSION = "6.49";
 
 /**
  * AI Service Configuration
