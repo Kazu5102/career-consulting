@@ -1,5 +1,5 @@
 
-// App.tsx - v6.49 - 2026-07-03 - 管理者パスワード設定の更新に伴うバージョンアップ
+// App.tsx - v6.50 - 2026-07-03 - 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

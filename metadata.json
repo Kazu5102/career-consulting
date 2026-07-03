@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.49B",
-  "description": "Secure AI Architecture v6.49: 管理者パスワード設定の更新（初期パスワード1qazxcvおよび追加パスワードbanban2026, nomusan1010をサポート）",
-  "version": "6.49",
+  "name": "Career Consulting_6.50B",
+  "description": "Secure AI Architecture v6.50: 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）",
+  "version": "6.50",
   "prompt": "",
   "D7": [],
   "Yp": []

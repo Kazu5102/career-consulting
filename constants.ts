@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.49 - 2026-07-03 - パスワード設定の更新（1qazxcv, banban2026, nomusan1010をサポート）に伴うバージョンアップ
-export const APP_VERSION = "6.49";
+// v6.50 - 2026-07-03 - 管理者パスワードのローカルストレージ優先＆初期・デフォルトへのリセット復旧ロジックの実装（案2）
+export const APP_VERSION = "6.50";
 
 /**
  * AI Service Configuration
