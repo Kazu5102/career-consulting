@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.67",
-  "description": "Secure AI Architecture v6.67: サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正",
-  "version": "6.67",
+  "name": "Career Consulting_6.68",
+  "description": "Secure AI Architecture v6.68: 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化",
+  "version": "6.68",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

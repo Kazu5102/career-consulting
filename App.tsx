@@ -1,5 +1,5 @@
 
-// App.tsx - v6.67 - 2026-07-04 - サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正
+// App.tsx - v6.68 - 2026-07-04 - 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

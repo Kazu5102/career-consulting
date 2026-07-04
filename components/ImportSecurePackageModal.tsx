@@ -1,5 +1,5 @@
 
-// components/ImportSecurePackageModal.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
+// components/ImportSecurePackageModal.tsx - v6.68 - 2026-07-04 - 管理者画面からの異なるサイト、あるいはHTMLパッケージ形式からの取り込み時に発生するエラーを完全に排除する多重パースエンジン(案A)の実装
 import React, { useState, useRef } from 'react';
 import DatabaseIcon from './icons/DatabaseIcon';
 import LockIcon from './icons/LockIcon';
@@ -42,11 +42,48 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
     setErrorMsg('');
 
     try {
-        // Extract encrypted data from the HTML file
-        const match = fileContent.match(/const encryptedData = "([^"]+)";/);
-        if (!match) throw new Error("無効なファイル形式です。セルフコンテインドHTMLを選択してください。");
+        // 案A: 多重パースエンジンによるHTMLパッケージからの暗号化データの抽出
+        let encryptedData = '';
 
-        const encryptedData = match[1];
+        // 1. DOMParserによる高精度なDOM属性・テキストコンテンツの解析 (HTML要素のIDベース)
+        try {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(fileContent, 'text/html');
+            const payloadEl = doc.getElementById('encrypted-backup-payload') || 
+                              doc.getElementById('encrypted-payload') ||
+                              doc.querySelector('[id*="payload"]');
+            if (payloadEl && payloadEl.textContent) {
+                encryptedData = payloadEl.textContent.trim();
+            }
+        } catch (domErr) {
+            console.warn("DOMParser option failed, trying regex fallback...", domErr);
+        }
+
+        // 2. 正規表現によるコード・テキストレベルでの強力な代替マッチング (表記・改行の揺れを全許容)
+        if (!encryptedData) {
+            const regexPatterns = [
+                /const\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /var\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /let\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /id="encrypted-backup-payload"[^>]*>([^<]+)</,
+                /id="encrypted-payload"[^>]*>([^<]+)</,
+                /"encryptedData"\s*:\s*["']([^"']+)["']/
+            ];
+
+            for (const pattern of regexPatterns) {
+                const match = fileContent.match(pattern);
+                if (match && match[1]) {
+                    encryptedData = match[1].trim();
+                    break;
+                }
+            }
+        }
+
+        if (!encryptedData) {
+            throw new Error("無効なファイル形式です。セルフコンテインドHTML内に暗号化データが見つかりませんでした。");
+        }
+
+        // データの復号
         const decryptedStr = await decryptData(encryptedData, password);
         const data = JSON.parse(decryptedStr);
 
@@ -54,48 +91,70 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
             throw new Error("無効なデータ形式です。");
         }
 
-        // data looks like { meta: { userId, aiAgent, ... }, summary, chatHistory }
-        const { meta, summary, chatHistory } = data;
-        
+        // 3. データ構造の揺れを柔軟にマッピングする統合アダプターの適用
+        let meta = data.meta || {};
+        let summary = data.summary;
+        let chatHistory = data.chatHistory || data.chat_history || data.messages;
+
+        // もし他サイト/エクスポートファイルがHTML閲覧用のバックアップ形式だった場合の対応
+        if (data.data && Array.isArray(data.data) && data.data.length > 0) {
+            const session = data.data[0];
+            meta = {
+                userId: data.userInfo?.id || session.userId || 'imported-user',
+                nickname: data.userInfo?.nickname || '復元ユーザー',
+                aiAgent: session.aiName || 'AIアドバイザー',
+                generatedAt: session.updatedAt || session.date || new Date().toISOString()
+            };
+            summary = session.summary;
+            chatHistory = session.messages;
+        } else if (!meta.userId && data.userId) {
+            // 平坦な古いデータ構造の救済
+            meta = {
+                userId: data.userId,
+                nickname: data.nickname || data.userId,
+                aiAgent: data.aiAgent || 'Repotta.LIFE',
+                generatedAt: data.generatedAt || new Date().toISOString()
+            };
+        }
+
         if (!meta || typeof meta !== 'object' || !meta.userId) {
             throw new Error("必要なメタデータ（ユーザーID等）が見つかりません。");
         }
 
-        // Clean & Validate chatHistory (messages) to prevent white screen crashes on render
+        // チャット履歴のクレンジング
         let cleanedChatHistory: any[] = [];
         if (Array.isArray(chatHistory)) {
             cleanedChatHistory = chatHistory.filter(m => m && typeof m === 'object').map((m: any) => ({
                 id: m.id || Math.random().toString(36).substr(2, 9),
-                author: typeof m.author === 'string' ? m.author : 'user',
-                text: typeof m.text === 'string' ? m.text : (m.text != null ? String(m.text) : ''),
-                timestamp: typeof m.timestamp === 'string' ? m.timestamp : new Date().toISOString()
+                author: typeof m.author === 'string' ? m.author : (m.sender === 'user' ? 'user' : 'ai'),
+                text: typeof m.text === 'string' ? m.text : (m.content != null ? String(m.content) : (m.text != null ? String(m.text) : '')),
+                timestamp: typeof m.timestamp === 'string' ? m.timestamp : (m.date || new Date().toISOString())
             }));
         }
 
-        // Clean & Validate summary
+        // サマリーのクレンジング
         let cleanedSummary = '';
         if (summary != null) {
             cleanedSummary = typeof summary === 'string' ? summary : JSON.stringify(summary);
         }
 
-        // 1. Ensure user exists with proper nickname restoration
+        // 1. ユーザーの存在確認とニックネーム復元
         const currentUsers = await userService.getUsers();
         const existingUser = currentUsers.find(u => u.id === meta.userId);
         const userNickname = meta.nickname || meta.userId;
         if (!existingUser) {
             await userService.saveUsers([...currentUsers, { id: meta.userId, nickname: userNickname, pin: '0000' }]);
         } else if (existingUser.nickname === meta.userId && meta.nickname) {
-            // Restore proper nickname if it was lost in a previous import bug
             const updatedUsers = currentUsers.map(u => u.id === meta.userId ? { ...u, nickname: meta.nickname } : u);
             await userService.saveUsers(updatedUsers);
         }
 
-        // 2. Save conversation
+        // 2. 対話セッションの保存
         const conversation = {
-            id: Date.now(), // Generate new ID to avoid collisions
+            id: Date.now(), // 衝突回避のため新しいタイムスタンプで保存
             userId: meta.userId,
             aiName: meta.aiAgent || 'Repotta.LIFE',
-            aiType: 'human' as any, // Default to human if not specified or dynamic
+            aiType: 'human' as any,
             aiAvatar: '',
             messages: cleanedChatHistory,
             summary: cleanedSummary,
@@ -106,9 +165,9 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
         await conversationService.saveConversation(conversation);
         onDataRefresh();
         onClose();
-        alert("インポートが完了しました。");
+        alert("インポートが完了しました。データが完全に統合されました。");
     } catch (err: any) {
-        setErrorMsg("復号に失敗しました。パスワードが間違っているか、ファイルが破損しています。");
+        setErrorMsg("インポートまたは復号に失敗しました。パスワードが間違っているか、ファイル形式が不適合です。");
         console.error(err);
     } finally {
         setIsProcessing(false);
