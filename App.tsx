@@ -1,5 +1,5 @@
 
-// App.tsx - v6.63 - 2026-07-04 - セキュリティ保護層（ローカルパスワード変更、初期化、管理者用マスターキー）を統合した同期更新・品質管理プロトコル(案A)の実装
+// App.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

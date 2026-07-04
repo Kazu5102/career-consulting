@@ -1,5 +1,5 @@
 
-// components/ImportSecurePackageModal.tsx - v6.63 - 2026-07-04 - 管理者モードでのデータインポート時における白とび（クラッシュ）不具合の解消と、データバリデーションおよびクレンジングプロトコルによるシステム堅牢化
+// components/ImportSecurePackageModal.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
 import React, { useState, useRef } from 'react';
 import DatabaseIcon from './icons/DatabaseIcon';
 import LockIcon from './icons/LockIcon';

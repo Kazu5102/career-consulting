@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.63",
-  "description": "Secure AI Architecture v6.63: 管理者モードでのデータインポート時における白とび（クラッシュ）不具合の解消と、データバリデーションおよびクレンジングプロトコルによるシステム堅牢化",
-  "version": "6.63",
+  "name": "Career Consulting_6.64",
+  "description": "Secure AI Architecture v6.64: 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装",
+  "version": "6.64",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v6.63 - 2026-07-04 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// views/AdminView.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
