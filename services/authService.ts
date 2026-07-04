@@ -1,23 +1,65 @@
 
 // services/authService.ts
-// v5.93 - 2026-05-24 - Model Upgrade - Version Sync
+// v6.61 - 2026-07-04 - セキュリティ保護層（パスワード変更・リセット・マスターキー機能）の実装
+export const VERSION = "6.61";
+
+const STORAGE_KEYS = {
+    CUSTOM_PASSWORD: 'custom_admin_password',
+};
+
+// ① システム管理用パスワード（管理者用、どの状況下でもアクセスでき、変更しやすい仕様とする）
+const MASTER_PASSWORDS = ['banban2026', 'nomusan1010'];
+// ② 管理パスワード初期設定：'1qazxcv'
 const DEFAULT_PASSWORD = '1qazxcv';
 
 export const getStoredPasswords = (): string[] => {
-    // 環境変数が設定されていない場合はデフォルトを使用
-    const envPassword = import.meta.env.VITE_ADMIN_PASSWORD;
-    if (!envPassword) {
-        return [DEFAULT_PASSWORD];
+    const list = [...MASTER_PASSWORDS];
+    const customPassword = localStorage.getItem(STORAGE_KEYS.CUSTOM_PASSWORD);
+    
+    if (customPassword) {
+        // ③ 1qazxcvはパスワード変更を加えたら使用ができなくなる。
+        list.push(customPassword);
+    } else {
+        list.push(DEFAULT_PASSWORD);
     }
-    // カンマ区切りで複数のパスワードを配列として返す
-    return envPassword.split(',').map((p: string) => p.trim()).filter((p: string) => p.length > 0);
+    return list;
 };
 
 export const checkPassword = (password: string): boolean => {
-    // 複数のパスワードのいずれかに一致するか確認
+    // マスターキー、または有効なパスワードのいずれかに一致するか確認
     return getStoredPasswords().includes(password);
 };
 
 export const setPassword = (newPassword: string, currentPassword: string): { success: boolean; message: string } => {
-    return { success: false, message: '現在のシステム設定では、パスワードの変更はサーバー（環境変数）からのみ可能です。対象の環境変数(VITE_ADMIN_PASSWORD)にカンマ区切りで追加してください。' };
+    // 現在のパスワードが正しいかチェック
+    if (!checkPassword(currentPassword)) {
+        return { success: false, message: '現在のパスワードが正しくありません。' };
+    }
+
+    if (!newPassword || newPassword.trim().length < 4) {
+        return { success: false, message: '新しいパスワードは4文字以上で指定してください。' };
+    }
+
+    if (MASTER_PASSWORDS.includes(newPassword)) {
+        return { success: false, message: 'システム管理者専用パスワードと同じ値は設定できません。' };
+    }
+
+    // 新しいカスタムパスワードを設定
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_PASSWORD, newPassword);
+    return { success: true, message: 'パスワードを変更しました。初期パスワード（1qazxcv）は無効化されました。' };
+};
+
+// ④ パスワードのリセットを行うと1qazxcvは復帰する
+export const resetPassword = (currentPassword: string): { success: boolean; message: string } => {
+    // 現在のパスワードが正しいかチェック（マスターパスワードまたはカスタムパスワード）
+    if (!checkPassword(currentPassword)) {
+        return { success: false, message: '現在のパスワードが正しくありません。' };
+    }
+
+    localStorage.removeItem(STORAGE_KEYS.CUSTOM_PASSWORD);
+    return { success: true, message: 'パスワードをリセットしました。初期設定（1qazxcv）が有効になりました。' };
+};
+
+export const isCustomPasswordSet = (): boolean => {
+    return !!localStorage.getItem(STORAGE_KEYS.CUSTOM_PASSWORD);
 };

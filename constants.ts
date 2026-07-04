@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
-export const APP_VERSION = "6.60";
+// v6.61 - 2026-07-04 - セキュリティ保護層（パスワード管理・リセット・マスターキー機能）の実装に伴うバージョン更新
+export const APP_VERSION = "6.61";
 
 /**
  * AI Service Configuration

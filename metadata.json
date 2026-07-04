@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.60",
-  "description": "Secure AI Architecture v6.60: 管理者向けの客観的事実サマリー抽出機能および削除確認ダイアログの改善を統合した高品質同期更新プロトコル(案A)の実装",
-  "version": "6.60",
+  "name": "Career Consulting_6.61",
+  "description": "Secure AI Architecture v6.61: ローカルパスワード変更、初期化、管理者用マスターキー（banban2026, nomusan1010）を統合したセキュリティ保護層アップグレードの実装",
+  "version": "6.61",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

@@ -1,5 +1,5 @@
 
-// App.tsx - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// App.tsx - v6.61 - 2026-07-04 - セキュリティ保護層（ローカルパスワード変更、初期化、管理者用マスターキー）を統合した同期更新・品質管理プロトコル(案A)の実装
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';
