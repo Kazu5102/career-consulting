@@ -1,5 +1,5 @@
 
-// App.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
+// App.tsx - v6.66 - 2026-07-04 - 重複関数の除去、構文エラーの徹底修復、および超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)の完成に伴う一貫性アップデート
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';
