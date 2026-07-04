@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.51 - 2026-07-03 - 古いローカルストレージのデフォルト値が原因で初期パスワードが弾かれるバグを修正
-export const APP_VERSION = "6.51";
+// v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+export const APP_VERSION = "6.60";
 
 /**
  * AI Service Configuration

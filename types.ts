@@ -1,5 +1,5 @@
 
-// types.ts - v6.48 - 2026-06-28 - インポート時にニックネームが維持・回復されるように修正し、バージョンを6.48に統一
+// types.ts - v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
 import type React from 'react';
 
 export const STORAGE_VERSION = 2;
@@ -177,8 +177,16 @@ export interface HiddenPotentialData {
     hiddenSkills: SkillToDevelop[];
 }
 
+export interface FactSummaryData {
+  careerHistory: string;          // 客観的な職歴・経歴
+  consultationTheme: string;      // 主要な相談テーマ・課題
+  constraintsAndPreferences: string; // 希望条件・物理的制約
+  confirmedSkills: string;        // 保有スキル・強み・資格
+  consultantNotes: string;        // 支援上の留意点・配慮事項
+}
+
 export type AnalysisStatus = 'idle' | 'loading' | 'error' | 'success';
-export type AnalysisType = 'trajectory' | 'skillMatching' | 'hiddenPotential';
+export type AnalysisType = 'trajectory' | 'skillMatching' | 'hiddenPotential' | 'factSummary';
 
 export interface AnalysisStateItem<T> {
   status: AnalysisStatus;
@@ -190,20 +198,22 @@ export type AnalysesState = {
   trajectory: AnalysisStateItem<TrajectoryAnalysisData>;
   skillMatching: AnalysisStateItem<SkillMatchingResult>;
   hiddenPotential: AnalysisStateItem<HiddenPotentialData>;
+  factSummary: AnalysisStateItem<FactSummaryData>;
 };
 
 export interface UserAnalysisCache {
     trajectory?: (TrajectoryAnalysisData | { error: string });
     skillMatching?: (SkillMatchingResult | { error: string });
     hiddenPotential?: (HiddenPotentialData | { error: string });
+    factSummary?: (FactSummaryData | { error: string });
 }
 
 export interface AnalysisHistoryEntry {
     id: string;
     userId: string;
     timestamp: number;
-    type: 'trajectory' | 'skillMatching';
-    data: TrajectoryAnalysisData | SkillMatchingResult;
+    type: 'trajectory' | 'skillMatching' | 'factSummary';
+    data: TrajectoryAnalysisData | SkillMatchingResult | FactSummaryData;
 }
 
 export interface SurveyConfig {

@@ -1,13 +1,13 @@
 
-// views/AdminView.tsx - v6.45 - 2026-06-16 - 軌跡分析・適職診断のリバランスシームレス切替タブ＆モバイルはみ出し防止極小調和
+// views/AdminView.tsx - v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
-import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry } from '../types';
+import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
 import { demoPatternA, demoPatternB } from '../data/demoMockData';
 import * as userService from '../services/userService';
 import * as conversationService from '../services/conversationService';
 import * as analysisService from '../services/analysisService';
-import { analyzeTrajectory, performSkillMatching } from '../services/index';
+import { analyzeTrajectory, performSkillMatching, generateFactSummary } from '../services/index';
 import { addLogEntry } from '../services/devLogService';
 import { getUsageData, UsageData, clearUsageData } from '../services/usageTrackingService';
 import { FEATURES } from '../constants';
@@ -94,7 +94,8 @@ const AdminView: React.FC = () => {
             setAnalyses({
                 trajectory: { status: 'success', data: demoPatternA, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
         } else if (mode === 'patternB') {
             const demoUser: UserInfo = { id: demoPatternB.userId, nickname: "ゆき（18歳デモ）", pin: "0000" };
@@ -131,14 +132,16 @@ const AdminView: React.FC = () => {
             setAnalyses({
                 trajectory: { status: 'success', data: demoPatternB, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
         } else {
             setSelectedUserId(null);
             setAnalyses({
                 trajectory: { status: 'idle', data: null, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
             // 通常データをリロード
             const u = await userService.getUsers();
@@ -152,11 +155,12 @@ const AdminView: React.FC = () => {
     const [analyses, setAnalyses] = useState<AnalysesState>({
         trajectory: { status: 'idle', data: null, error: null },
         skillMatching: { status: 'idle', data: null, error: null },
-        hiddenPotential: { status: 'idle', data: null, error: null }
+        hiddenPotential: { status: 'idle', data: null, error: null },
+        factSummary: { status: 'idle', data: null, error: null }
     });
     
     // 表示中のアクティブな分析タブ
-    const [activeAnalysisTab, setActiveAnalysisTab] = useState<'trajectory' | 'skillMatching'>('trajectory');
+    const [activeAnalysisTab, setActiveAnalysisTab] = useState<'trajectory' | 'skillMatching' | 'factSummary'>('trajectory');
     
     // History Data
     const [analysisHistoryList, setAnalysisHistoryList] = useState<AnalysisHistoryEntry[]>([]);
@@ -164,7 +168,7 @@ const AdminView: React.FC = () => {
     const [isMobileHistoryOpen, setIsMobileHistoryOpen] = useState(false);
 
     // Display counts of historical analyses for the selected user
-    const [historyCounts, setHistoryCounts] = useState({ trajectory: 0, skillMatching: 0 });
+    const [historyCounts, setHistoryCounts] = useState({ trajectory: 0, skillMatching: 0, factSummary: 0 });
 
     const [isAddTextModalOpen, setIsAddTextModalOpen] = useState(false);
     const [isDevLogModalOpen, setIsDevLogModalOpen] = useState(false);
@@ -250,7 +254,7 @@ const AdminView: React.FC = () => {
     // Refresh history counts when user is selected or analysis completes
     const refreshHistoryCounts = useCallback(() => {
         if (!selectedUserId) {
-            setHistoryCounts({ trajectory: 0, skillMatching: 0 });
+            setHistoryCounts({ trajectory: 0, skillMatching: 0, factSummary: 0 });
             setAnalysisHistoryList([]);
             return;
         }
@@ -259,7 +263,8 @@ const AdminView: React.FC = () => {
         setAnalysisHistoryList(history);
         setHistoryCounts({
             trajectory: history.filter(h => h.type === 'trajectory').length,
-            skillMatching: history.filter(h => h.type === 'skillMatching').length
+            skillMatching: history.filter(h => h.type === 'skillMatching').length,
+            factSummary: history.filter(h => h.type === 'factSummary').length
         });
     }, [selectedUserId]);
 
@@ -312,13 +317,16 @@ const AdminView: React.FC = () => {
             ...prev,
             trajectory: type === 'trajectory' ? { status: 'loading', data: null, error: null } : prev.trajectory,
             skillMatching: type === 'skillMatching' ? { status: 'loading', data: null, error: null } : prev.skillMatching,
+            factSummary: type === 'factSummary' ? { status: 'loading', data: null, error: null } : prev.factSummary,
             hiddenPotential: { status: 'idle', data: null, error: null }
         }));
 
         try {
             const data = type === 'trajectory' 
                 ? await analyzeTrajectory(selectedUserConversations, targetUserId) 
-                : await performSkillMatching(selectedUserConversations);
+                : type === 'skillMatching'
+                ? await performSkillMatching(selectedUserConversations)
+                : await generateFactSummary(selectedUserConversations);
             
             // RACE CONDITION CHECK:
             // Ensure the user hasn't changed while analysis was running
@@ -348,6 +356,7 @@ const AdminView: React.FC = () => {
         const history = analysisService.getAnalysisHistory(userId);
         const latestTrajectory = history.find(h => h.type === 'trajectory');
         const latestSkill = history.find(h => h.type === 'skillMatching');
+        const latestFact = history.find(h => h.type === 'factSummary');
         
         setAnalyses({
             trajectory: latestTrajectory 
@@ -355,6 +364,9 @@ const AdminView: React.FC = () => {
                 : { status: 'idle', data: null, error: null },
             skillMatching: latestSkill
                 ? { status: 'success', data: latestSkill.data as any, error: null }
+                : { status: 'idle', data: null, error: null },
+            factSummary: latestFact
+                ? { status: 'success', data: latestFact.data as any, error: null }
                 : { status: 'idle', data: null, error: null },
             hiddenPotential: { status: 'idle', data: null, error: null }
         });
@@ -368,16 +380,26 @@ const AdminView: React.FC = () => {
             setAnalyses(prev => ({
                 ...prev,
                 trajectory: { status: 'success', data: entry.data as any, error: null },
-                skillMatching: { status: 'idle', data: null, error: null }
+                skillMatching: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             }));
             setActiveAnalysisTab('trajectory');
         } else if (entry.type === 'skillMatching') {
             setAnalyses(prev => ({
                 ...prev,
                 skillMatching: { status: 'success', data: entry.data as any, error: null },
-                trajectory: { status: 'idle', data: null, error: null }
+                trajectory: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             }));
             setActiveAnalysisTab('skillMatching');
+        } else if (entry.type === 'factSummary') {
+            setAnalyses(prev => ({
+                ...prev,
+                factSummary: { status: 'success', data: entry.data as any, error: null },
+                trajectory: { status: 'idle', data: null, error: null },
+                skillMatching: { status: 'idle', data: null, error: null }
+            }));
+            setActiveAnalysisTab('factSummary');
         }
         // Scroll to top on mobile to see the content
         if (window.innerWidth < 1024) {
@@ -387,7 +409,7 @@ const AdminView: React.FC = () => {
     };
 
     // 表示切替を安全かつ一瞬で行うスマート関数 (既存履歴があればキャッシュロード、無ければ初回計算)
-    const handleToggleOrRun = async (type: 'trajectory' | 'skillMatching', forceRerun: boolean = false) => {
+    const handleToggleOrRun = async (type: 'trajectory' | 'skillMatching' | 'factSummary', forceRerun: boolean = false) => {
         if (!selectedUserId) return;
 
         setActiveAnalysisTab(type);
@@ -409,7 +431,7 @@ const AdminView: React.FC = () => {
         }
     };
 
-    const onActionButtonClick = async (type: 'trajectory' | 'skillMatching') => {
+    const onActionButtonClick = async (type: 'trajectory' | 'skillMatching' | 'factSummary') => {
         // 現在すでに該当タブを表示しており、計算に成功している場合は「最新データで再コンパイル(forceRerun)」と解釈！
         // 別のタブを表示中、または未実行のときは、既存データのシームレス切り替えロードと解釈！
         const isAlreadyActive = activeAnalysisTab === type && analyses[type].status === 'success';
@@ -441,9 +463,9 @@ const AdminView: React.FC = () => {
                 <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
                         <span className={`text-[10px] font-black uppercase tracking-widest w-fit px-1.5 py-0.5 rounded ${
-                            entry.type === 'trajectory' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'
+                            entry.type === 'trajectory' ? 'bg-sky-100 text-sky-700' : entry.type === 'skillMatching' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
                         }`}>
-                            {entry.type === 'trajectory' ? 'Trajectory' : 'Skill Match'}
+                            {entry.type === 'trajectory' ? 'Trajectory' : entry.type === 'skillMatching' ? 'Skill Match' : 'Fact Summary'}
                         </span>
                         {isLatest && (
                             <span className="text-[8px] font-black bg-emerald-500 text-white px-1.5 py-0.5 rounded-full shadow-sm">LATEST</span>
@@ -627,9 +649,11 @@ const AdminView: React.FC = () => {
                                                     const history = analysisService.getAnalysisHistory(selectedUserId);
                                                     const latestTrajectory = history.find(h => h.type === 'trajectory');
                                                     const latestSkill = history.find(h => h.type === 'skillMatching');
+                                                    const latestFact = history.find(h => h.type === 'factSummary');
                                                     setAnalyses({
                                                         trajectory: latestTrajectory ? { status: 'success', data: latestTrajectory.data as any, error: null } : { status: 'idle', data: null, error: null },
                                                         skillMatching: latestSkill ? { status: 'success', data: latestSkill.data as any, error: null } : { status: 'idle', data: null, error: null },
+                                                        factSummary: latestFact ? { status: 'success', data: latestFact.data as any, error: null } : { status: 'idle', data: null, error: null },
                                                         hiddenPotential: { status: 'idle', data: null, error: null }
                                                     });
                                                 }
@@ -679,6 +703,22 @@ const AdminView: React.FC = () => {
                                                         </span>
                                                     )}
                                                 </button>
+                                                <button
+                                                    onClick={() => handleToggleOrRun('factSummary', false)}
+                                                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 truncate border border-transparent ${
+                                                        activeAnalysisTab === 'factSummary'
+                                                        ? 'bg-white text-slate-800 shadow-md border-slate-200/50'
+                                                        : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <span className={`text-sm shrink-0 ${activeAnalysisTab === 'factSummary' ? 'text-amber-500' : 'text-slate-400'}`}>📋</span>
+                                                    <span className="truncate">客観的事実サマリー</span>
+                                                    {historyCounts.factSummary > 0 && (
+                                                        <span className={`text-[8px] px-1.5 py-0.5 rounded-full font-black shrink-0 ${activeAnalysisTab === 'factSummary' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-slate-200 text-slate-500'}`}>
+                                                            {historyCounts.factSummary}
+                                                        </span>
+                                                    )}
+                                                </button>
                                             </div>
                                             
                                             {/* 再計算ボタン（最新会話での再リフレッシュ） */}
@@ -696,7 +736,7 @@ const AdminView: React.FC = () => {
                                             )}
                                         </div>
 
-                                        <AnalysisDisplay trajectoryState={analyses.trajectory} skillMatchingState={analyses.skillMatching} activeTab={activeAnalysisTab} />
+                                        <AnalysisDisplay trajectoryState={analyses.trajectory} skillMatchingState={analyses.skillMatching} factSummaryState={analyses.factSummary} activeTab={activeAnalysisTab} />
                                         
                                         {/* Mobile Analysis History Accordion */}
                                         {analysisHistoryList.length > 0 && (

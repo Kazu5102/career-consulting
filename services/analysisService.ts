@@ -1,5 +1,5 @@
 
-// services/analysisService.ts - v5.93 - 2026-05-24 - Model Upgrade - Version Sync
+// services/analysisService.ts - v6.60 - 2026-07-02 - Model Upgrade - Version Sync
 import { STORAGE_KEYS } from '../constants';
 import { AnalysisHistoryEntry, AnalysisType } from '../types';
 
@@ -17,8 +17,8 @@ export const getAnalysisHistory = (userId: string): AnalysisHistoryEntry[] => {
 };
 
 export const saveAnalysisResult = (userId: string, type: AnalysisType, data: any) => {
-    // Only persist Trajectory and SkillMatching as per requirements
-    if (type === 'hiddenPotential') return;
+    // Only persist Trajectory, SkillMatching, and FactSummary
+    if (type !== 'trajectory' && type !== 'skillMatching' && type !== 'factSummary') return;
 
     try {
         const raw = localStorage.getItem(STORAGE_KEYS.ANALYSIS_HISTORY);
@@ -28,7 +28,7 @@ export const saveAnalysisResult = (userId: string, type: AnalysisType, data: any
             id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
             userId,
             timestamp: Date.now(),
-            type: type as 'trajectory' | 'skillMatching',
+            type: type as 'trajectory' | 'skillMatching' | 'factSummary',
             data
         };
         

@@ -1,6 +1,6 @@
 
-// services/geminiService.ts - v5.93 - 2026-05-24 - Model Upgrade
-import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile } from '../types';
+// services/geminiService.ts - v6.60 - 2026-07-02 - Model Upgrade
+import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile, FactSummaryData } from '../types';
 import * as directMockService from './mockGeminiService';
 
 const PROXY_API_ENDPOINT = '/api/gemini-proxy';
@@ -231,5 +231,13 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
         return await fetchFromProxy('generateSuggestions', { messages, currentDraft });
     } catch (e) {
         return { suggestions: [], readinessScore: 0 };
+    }
+};
+
+export const generateFactSummary = async (conversations: StoredConversation[]): Promise<FactSummaryData> => {
+    try {
+        return await fetchStreamAndAccumulateJSON('generateFactSummary', { conversations });
+    } catch (e) {
+        return await directMockService.generateFactSummary(conversations);
     }
 };
