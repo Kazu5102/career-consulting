@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.61",
-  "description": "Secure AI Architecture v6.61: ローカルパスワード変更、初期化、管理者用マスターキー（banban2026, nomusan1010）を統合したセキュリティ保護層アップグレードの実装",
-  "version": "6.61",
+  "name": "Career Consulting_6.62",
+  "description": "Secure AI Architecture v6.62: 不要なマスターキー注意文言の削除、ローカルパスワード変更、初期化機能を統合したセキュリティ保護層アップグレードの実装",
+  "version": "6.62",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

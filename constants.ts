@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.61 - 2026-07-04 - セキュリティ保護層（パスワード管理・リセット・マスターキー機能）の実装に伴うバージョン更新
-export const APP_VERSION = "6.61";
+// v6.62 - 2026-07-04 - セキュリティ保護層（パスワード管理・リセット・マスターキー機能）の実装に伴うバージョン更新
+export const APP_VERSION = "6.62";
 
 /**
  * AI Service Configuration

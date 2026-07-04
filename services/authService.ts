@@ -1,7 +1,7 @@
 
 // services/authService.ts
-// v6.61 - 2026-07-04 - セキュリティ保護層（パスワード変更・リセット・マスターキー機能）の実装
-export const VERSION = "6.61";
+// v6.62 - 2026-07-04 - セキュリティ保護層（パスワード変更・リセット・マスターキー機能）の実装と文言同期
+export const VERSION = "6.62";
 
 const STORAGE_KEYS = {
     CUSTOM_PASSWORD: 'custom_admin_password',

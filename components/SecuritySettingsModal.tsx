@@ -1,5 +1,5 @@
 
-// components/SecuritySettingsModal.tsx - v6.61 - 2026-07-04 - Protocol 3.0 Identity & Governance: ローカルパスワード変更・リセット機能の実装
+// components/SecuritySettingsModal.tsx - v6.62 - 2026-07-04 - Protocol 3.0 Identity & Governance: 不要な管理者キー説明テキストの削除とバージョン同期
 import React, { useState, useEffect } from 'react';
 import { setPassword, resetPassword, isCustomPasswordSet } from '../services/authService';
 import LockIcon from './icons/LockIcon';
@@ -133,11 +133,9 @@ const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({ isOpen, o
             </div>
             
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
-              <p className="text-xs font-black text-slate-700">セキュリティ保護層（v6.61）</p>
+              <p className="text-xs font-black text-slate-700">セキュリティ保護層（v6.62）</p>
               <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
                 現在の状態: <span className="font-bold text-slate-800 underline">{isCustomSet ? 'カスタムパスワード有効' : '初期設定（1qazxcv）有効'}</span>
-                <br />
-                ※管理者マスターキー（banban2026, nomusan1010）は、どの状況下でも常に有効です。
               </p>
             </div>
 
