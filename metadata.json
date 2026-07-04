@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.66",
-  "description": "Secure AI Architecture v6.66: 重複関数の除去、構文エラーの徹底修復、および超パーソナライズ型ファクト・リフレクション・モックエンジン(案A) of 完成に伴う一貫性アップデート",
-  "version": "6.66",
+  "name": "Career Consulting_6.67",
+  "description": "Secure AI Architecture v6.67: サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正",
+  "version": "6.67",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

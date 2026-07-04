@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v6.66 - 2026-07-04 - 重複関数の除去、構文エラーの徹底修復、および超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)の完成に伴う一貫性アップデート
+// api/gemini-proxy.ts - v6.67 - 2026-07-04 - サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
 

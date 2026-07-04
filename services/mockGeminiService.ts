@@ -1,8 +1,8 @@
-// services/mockGeminiService.ts - v6.66 - 2026-07-04 - 重複した旧generateSummary関数およびゴミコードの削除、超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)の完成
+// services/mockGeminiService.ts - v6.67 - 2026-07-04 - サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "6.66";
+export const VERSION = "6.67";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 

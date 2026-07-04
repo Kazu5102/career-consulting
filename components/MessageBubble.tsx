@@ -1,5 +1,5 @@
 
-// components/MessageBubble.tsx - v2.22 - Dog Action Chip Implementation
+// components/MessageBubble.tsx - v6.67 - 2026-07-04 - サーバー高負荷Infoメッセージを非常に控えめで目立たない超ミニマルなスタイルに修正
 import React from 'react';
 import { marked } from 'marked';
 import { ChatMessage, MessageAuthor } from '../types';
@@ -24,6 +24,10 @@ const createMarkup = (markdownText: string) => {
     const textWithActions = cleanText.replace(/\[([^\]]+)\]/g, (match, p1) => {
         // Skip mood tags already handled
         if (['HAPPY', 'CURIOUS', 'THINKING', 'REASSURE'].includes(p1)) return '';
+        if (p1.startsWith('Info:')) {
+            // 案A: Info表示を目立たない超ミニマルな控えめテキスト（極小フォント、薄いグレー、犬の絵文字なし、ブロック表示）
+            return `<span class="block text-[9px] font-normal text-slate-400/70 my-1 font-sans tracking-tight select-none pointer-events-none">${p1}</span>`;
+        }
         return `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800 mx-1 border border-amber-200">🐕 ${p1}</span>`;
     });
 
