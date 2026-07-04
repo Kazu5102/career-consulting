@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// views/AdminView.tsx - v6.63 - 2026-07-04 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
@@ -195,12 +195,14 @@ const AdminView: React.FC = () => {
                 .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             
             const latest = userConvs[0];
-            const isHighRisk = userConvs.some(c => 
-                c.summary.includes('要介入') || 
-                c.summary.includes('危険') || 
-                c.summary.includes('死') || 
-                c.messages.some(m => /死にたい|自殺|消えたい|終わりにしたい/.test(m.text))
-            );
+            const isHighRisk = userConvs.some(c => {
+                const summaryStr = typeof c.summary === 'string' ? c.summary : '';
+                const hasRiskKeyword = summaryStr.includes('要介入') || 
+                                       summaryStr.includes('危険') || 
+                                       summaryStr.includes('死');
+                const hasMessageRisk = Array.isArray(c.messages) && c.messages.some(m => m && typeof m.text === 'string' && /死にたい|自殺|消えたい|終わりにしたい/.test(m.text));
+                return hasRiskKeyword || hasMessageRisk;
+            });
 
             meta[u.id] = {
                 lastDate: latest?.date || '',

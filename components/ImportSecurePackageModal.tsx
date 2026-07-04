@@ -1,5 +1,5 @@
 
-// components/ImportSecurePackageModal.tsx - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// components/ImportSecurePackageModal.tsx - v6.63 - 2026-07-04 - 管理者モードでのデータインポート時における白とび（クラッシュ）不具合の解消と、データバリデーションおよびクレンジングプロトコルによるシステム堅牢化
 import React, { useState, useRef } from 'react';
 import DatabaseIcon from './icons/DatabaseIcon';
 import LockIcon from './icons/LockIcon';
@@ -50,9 +50,34 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
         const decryptedStr = await decryptData(encryptedData, password);
         const data = JSON.parse(decryptedStr);
 
+        if (!data || typeof data !== 'object') {
+            throw new Error("無効なデータ形式です。");
+        }
+
         // data looks like { meta: { userId, aiAgent, ... }, summary, chatHistory }
         const { meta, summary, chatHistory } = data;
         
+        if (!meta || typeof meta !== 'object' || !meta.userId) {
+            throw new Error("必要なメタデータ（ユーザーID等）が見つかりません。");
+        }
+
+        // Clean & Validate chatHistory (messages) to prevent white screen crashes on render
+        let cleanedChatHistory: any[] = [];
+        if (Array.isArray(chatHistory)) {
+            cleanedChatHistory = chatHistory.filter(m => m && typeof m === 'object').map((m: any) => ({
+                id: m.id || Math.random().toString(36).substr(2, 9),
+                author: typeof m.author === 'string' ? m.author : 'user',
+                text: typeof m.text === 'string' ? m.text : (m.text != null ? String(m.text) : ''),
+                timestamp: typeof m.timestamp === 'string' ? m.timestamp : new Date().toISOString()
+            }));
+        }
+
+        // Clean & Validate summary
+        let cleanedSummary = '';
+        if (summary != null) {
+            cleanedSummary = typeof summary === 'string' ? summary : JSON.stringify(summary);
+        }
+
         // 1. Ensure user exists with proper nickname restoration
         const currentUsers = await userService.getUsers();
         const existingUser = currentUsers.find(u => u.id === meta.userId);
@@ -69,12 +94,12 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
         const conversation = {
             id: Date.now(), // Generate new ID to avoid collisions
             userId: meta.userId,
-            aiName: meta.aiAgent,
+            aiName: meta.aiAgent || 'Repotta.LIFE',
             aiType: 'human' as any, // Default to human if not specified or dynamic
             aiAvatar: '',
-            messages: chatHistory,
-            summary: typeof summary === 'string' ? summary : JSON.stringify(summary),
-            date: meta.generatedAt,
+            messages: cleanedChatHistory,
+            summary: cleanedSummary,
+            date: meta.generatedAt || new Date().toISOString(),
             status: 'completed' as const
         };
 
