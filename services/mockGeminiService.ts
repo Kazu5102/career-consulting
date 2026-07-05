@@ -1,10 +1,54 @@
-// services/mockGeminiService.ts - v6.47 - 2026-06-28 - mockGeminiServiceにcheckServerStatusを追加し、エラー解決。
-import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile } from '../types';
+// services/mockGeminiService.ts - v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
+import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "6.47";
+export const VERSION = "6.69";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
+
+// 会話履歴から具体的な発言（ファクト）を動的抽出する簡易パーサー
+const extractUserPhrases = (history: ChatMessage[]) => {
+    const userMsgs = history
+        .filter(m => m.author === MessageAuthor.USER || (m.author as string) === 'user')
+        .map(m => m.text.trim())
+        .filter(text => text.length > 4 && 
+            !text.includes('お願いします') && 
+            !text.includes('ありがとう') && 
+            !text.includes('はい') && 
+            !text.includes('いいえ') &&
+            !text.startsWith('こんにちは') &&
+            !text.includes('ここまでの話をまとめる') &&
+            !text.includes('まとめて') &&
+            !text.includes('終了') &&
+            !text.includes('完了')
+        );
+
+    const facts: string[] = [];      // 具体的な客観的状況・出来事
+    const values: string[] = [];     // 大切にしたいこと・希望
+    const struggles: string[] = [];  // 葛藤・悩み
+    const insights: string[] = [];   // 気づき・本音
+
+    userMsgs.forEach(msg => {
+        if (msg.includes('したい') || msg.includes('やりたい') || msg.includes('大切') || msg.includes('希望') || msg.includes('好き') || msg.includes('やりがい') || msg.includes('楽し') || msg.includes('興味')) {
+            values.push(msg);
+        } else if (msg.includes('悩') || msg.includes('不安') || msg.includes('しんどい') || msg.includes('辛い') || msg.includes('つらい') || msg.includes('疲れ') || msg.includes('できない') || msg.includes('難しい') || msg.includes('嫌') || msg.includes('ストレス')) {
+            struggles.push(msg);
+        } else if (msg.includes('気づい') || msg.includes('思った') || msg.includes('かも') || msg.includes('考える') || msg.includes('感じた') || msg.includes('整理') || msg.includes('わかった')) {
+            insights.push(msg);
+        } else {
+            facts.push(msg);
+        }
+    });
+
+    const allValid = [...userMsgs];
+    
+    return {
+        facts: facts.length > 0 ? facts : (allValid.slice(0, 2).length > 0 ? allValid.slice(0, 2) : ["現在の仕事や身の回りの状況について"]),
+        values: values.length > 0 ? values : (allValid.filter(t => t.includes('たい') || t.includes('希望')).slice(0, 2).length > 0 ? allValid.filter(t => t.includes('たい') || t.includes('希望')).slice(0, 2) : ["自分らしくありたい、納得できる働き方を選択したいという自然な想い"]),
+        struggles: struggles.length > 0 ? struggles : (allValid.slice(-2).length > 0 ? allValid.slice(-2) : ["今後の進路や周囲のプレッシャーに対する漠然とした心理的ひっかかり"]),
+        insights: insights.length > 0 ? insights : (allValid.slice(-1).length > 0 ? allValid.slice(-1) : ["まずはありのままの気持ちを整理し、自分を責めずに一歩進んでみようという姿勢"])
+    };
+};
 
 const sampleAnalysisData: AnalysisData = {
     keyMetrics: {
@@ -43,7 +87,7 @@ const sampleSkillMatchingResult: SkillMatchingResult = {
         "実直な役割遂行能力と周囲への高い調整力が強みです。",
         "今後は、より主体的なキャリア形成と意思決定が課題となります。",
     ],
-    analysisSummary: "これまでの対話履歴から、相談者の強みと伸ばすべきスキルを抽出しました。周囲への配慮と実直さは、組織内のリーダーシップや調整役として極めて有効に機能します。",
+    analysisSummary: "これまでの対話履歴から、相談者の強みと伸ばべきスキルを抽出しました。周囲への配慮と実直さは、組織内のリーダーシップや調整役として極めて有効に機能します。",
     recommendedRoles: [
         { role: 'プロジェクトマネージャー / 調整ディレクター', reason: '高い状況適応力と周囲との調和能力が活かせます。', matchScore: 85 },
         { role: 'キャリアアドバイザー / 相談援助職', reason: '自身の葛藤経験や深い傾聴姿勢が他者支援に繋がります。', matchScore: 78 }
@@ -87,7 +131,25 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
     // カウンセラー本来の共感・反復（リフレクション）行動基準に基づく知的な回答ロジック
     let reply = "";
     if (isDog) {
-        if (userText.includes('転職') || userText.includes('辞め')) {
+        if (aiName === '虎徹') {
+            if (userText.includes('転職') || userText.includes('辞め')) {
+                reply = `転職や今の仕事を辞めることについて、いっぱい悩んで、いっぱい考えているんだねワン🐾
+その葛藤はとってもとっても苦しかったし、よくここまで一人で抱えてがんばってきたわん…！まずはそんな自分を「よくがんばったね」ってぎゅーっとしてあげてほしいワン。
+新しい道に進むのは本当に勇気がいるけれど、どんなときも虎徹はキミの味方だワン🐾 焦らず、まずはそのしんどい気持ちをそのまま教えてほしいわん（そっと寄り添うわん）。`;
+            } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
+                reply = `職場での人間関係で、すごく心が擦り減っちゃって、本当に辛かったねワン…。キミは周りの人にすごく気を遣って、ずっとがんばってきたんだねわん🐾
+本当はもっと自分らしくいたいのに、周囲を優先して自分を後回しにしちゃっているキミの優しさに、虎徹はとっても胸がぎゅっとなるワン（首をかしげてじっと見つめるわん）。
+誰にも言えなかったしんどさや「本当の気持ち」、虎徹の前で全部吐き出して、心をかるくしてほしいワン。`;
+            } else if (userText.includes('将来') || userText.includes('不安')) {
+                reply = `将来のことが不安で、暗闇にいるみたいでどうしていいか分からなくなっちゃうんだねワン…。その不安を抱えること自体、本当にしんどいし、心が疲れちゃうよねわん🐾
+でもね、その不安はキミが「もっと自分の人生を大切にしたい」って優しく願っている証拠んだワン🐾 虎徹はキミのその真剣な心を全力で応援するワン！
+すぐに答えを出さなくて大丈夫だわん。まずは虎徹の隣で、ゆっくり深く深呼吸して、心がすーっと軽くなるのを一緒に待おうワン（そっと手を添えるワン）。`;
+            } else {
+                reply = `キミが一生懸命にお話ししてくれた「${userText}」という言葉、虎徹の心にしっかりと届いたワン🐾
+そんなふうに自分の心と向き合おうとしているキミの姿は、本当に尊いし、虎徹はすごく誇らしいワン。
+その「${userText}」について、言える範囲で大丈夫だから、キミのペースでゆっくり虎徹に聴かせてほしいワン🐾（お耳をぴこぴこ動かして聴いているわん）`;
+            }
+        } else if (userText.includes('転職') || userText.includes('辞め')) {
             reply = `「転職」や「今の職場を辞めること」について悩んでいるんだねワン。今の仕事を離れて新しい道に行くのは、すごく勇気がいるし、不安になるのも当然だワン！
 キミがそうやってこれからの働き方を真剣に考え始めたのは、キミがもっと素敵に輝ける場所を見つけたいっていうワクワクのサインかもしれないワン 🐾
 今の職場で「ここがちょっとしんどいな…」と感じることや、新しく挑戦してみたいこと、もっとお話しできる範囲で聞かせてほしいワン！`;
@@ -156,68 +218,108 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
     const isDog = aiType === 'dog';
     const nickname = profile?.nickname || '相談者様';
 
-    // 1. ダイナミックなキーワード抽出に基づいた体験パーソナライズ
+    // 会話履歴から動的に発言を抽出
+    const p = extractUserPhrases(chatHistory);
+
+    // 話題になったトピックの検出
     const allUserTexts = chatHistory
-        .filter(m => m.author === MessageAuthor.USER)
+        .filter(m => m.author === MessageAuthor.USER || (m.author as string) === 'user')
         .map(m => m.text)
         .join('、');
 
     const topics: string[] = [];
-    if (allUserTexts.includes('仕事') || allUserTexts.includes('業務')) topics.push('現在のご自身の「お仕事」やその内容');
-    if (allUserTexts.includes('転職') || allUserTexts.includes('辞め')) topics.push('これからの働き方や「転職」への岐路');
-    if (allUserTexts.includes('人間関係') || allUserTexts.includes('上司') || allUserTexts.includes('同僚')) topics.push('周囲の人々との「人間関係」やその中で生じる悩み');
-    if (allUserTexts.includes('将来') || allUserTexts.includes('不安')) topics.push('まだ見ぬ「将来」へのかすかな不安と、それに真摯に向き合うお気持ち');
-    if (allUserTexts.includes('強み') || allUserTexts.includes('スキル')) topics.push('ご自身がこれまで培ってきた「強み」や誇るべきスキル');
-    if (allUserTexts.includes('時間') || allUserTexts.includes('疲れ')) topics.push('日常的な「時間管理や心身の疲れ」に耳を傾けるべきタイミング');
+    if (allUserTexts.includes('仕事') || allUserTexts.includes('業務')) topics.push('現在のご自身の仕事');
+    if (allUserTexts.includes('転職') || allUserTexts.includes('辞め')) topics.push('これからの働き方や転職');
+    if (allUserTexts.includes('人間関係') || allUserTexts.includes('上司') || allUserTexts.includes('同僚')) topics.push('周囲との人間関係');
+    if (allUserTexts.includes('将来') || allUserTexts.includes('不安')) topics.push('将来への不安');
+    if (allUserTexts.includes('強み') || allUserTexts.includes('スキル')) topics.push('自身の強みやスキル');
+    if (allUserTexts.includes('時間') || allUserTexts.includes('疲れ')) topics.push('心身の疲れや時間管理');
 
     if (topics.length === 0) {
-        topics.push('今後のキャリアやご自身がありたい姿について');
+        topics.push('これからのキャリアデザイン');
+    }
+
+    // 問いの動的構成
+    let finalQuestion = "あなたが本当に望む、最も呼吸が軽くなる姿とはどのような状態でしょうか？";
+    if (p.struggles[0] && p.struggles[0].length > 5) {
+        finalQuestion = `あなたが大切にしたい気持ちと、いま直面している「${p.struggles[0].substring(0, 20)}...」という状況が、無理なく綺麗に重なり合う最初の一歩はどんな形でしょうか？`;
+    } else if (p.values[0] && p.values[0].length > 5) {
+        finalQuestion = `あなたが口にされた「${p.values[0].substring(0, 25)}...」という大切な想いを、何よりも一番大切にしたとき、日常でまず手放していい小さな重荷とは何でしょうか？`;
     }
 
     let user_summary = `■ Repotta（レポッタ）：本日の「心の可視化レポート」\n\n`;
 
     if (isDog) {
-        user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
-きょうは、${topics.join('や')}についての葛藤や、目の前の現状についてたくさんお話ししたワン🐾
-これまでは一生懸命に目の前のお仕事をこなしてがんばってきたけれど、心の中では「このままでいいのかな…」と立ち止まって、自分自身と向き合おうとしている状態だワン。
+        const d_facts = p.facts.map(f => `「${f}」と打ち明けてくれた状況🐾`).join('や、');
+        const d_values = p.values.map(v => `「${v}」という優しくて素敵な想い🐾`).join('や、');
+        const d_struggles = p.struggles.map(s => `「${s}」と一人で抱え込んでいた悩み🐾`).join('や、');
+        const d_insights = p.insights.map(i => `「${i}」という、とても温かい気づき🐾`).join('や、');
+
+        if (aiName === '虎徹') {
+            user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
+きょうは、${topics.join('や')}について、キミが話してくれた${d_facts}について、たくさんじっくりお話ししたワン🐾
+誰にも言えずに、ずっとキミ一人の胸の中にしまっていた客観的な現実や日々のエピソードを、虎徹にまっすぐ話してくれて本当に嬉しかったワン。
 
 2. あなたが大切にしたいこと（満足点・やりがい・価値観）
-お話のなかで、キミが本来やりがいを感じる瞬間や、心から大切にしたいと思っている価値観のかけらが見えてきたワン！
-それは、周りの人の笑顔や役に立っているという実感、および自分の成長を感じる瞬間のようだワン🐾 これがキミにとって、前に進むための大事なエネルギーの源（軸）になっているワン。
+お話のなかで、キミが心から大切にしたいと願っている「価値観のかけら」が、虎徹にはキラキラ見えたワン🐾
+それは、キミが口にしてくれた${d_values}のなかに、しっかりと息づいているワン！これがキミの人生を前へと引っ張ってくれる、とても大切なエネルギーの源（軸）になっているワン🐾
 
 3. 現在感じている葛藤や課題（心のひっかかり・悩み）
-いまは、周囲からの「こうしてほしい」という期待に応えようとするあまり、キミの本当の本音や「こうありたい」という姿を後回しにして、心がすこし擦り減ってしまっているようだワン…。
-自分一人でこのモヤモヤを抱え込もうとしているから、身動きが重くなって、悩みから抜け出せない原因になっているかもしれないワン🐾
+いま、キミが胸の奥でひっかかり、心細さを感じていること（客観的事実としての葛藤）は、${d_struggles}のようだワン…。
+周囲の期待に一生懸命に応えようとしたり、一人でがんばって調整しようとするからこそ、キミの本当の本音や「こうありたい」という優しさが、少し後回しになって擦り減っちゃうんだよねワン🐾 虎徹がずっと隣で寄り添っているから、もう絶対に一人で抱え込まなくていいんだわん。
 
 4. 対話を通じて言葉にした「あなた自身の気づき」
-対話を重ねるなかで、キミは「周りに合わせるだけじゃなく、もう少し自分自身の気持ちに素直になってもいいのかも」という、とても大切な気づきを自らの言葉で紡ぎ出してくれたワン！
-この小さな兆しは、キミが新しく歩き出そうとしている素晴らしい最初の一歩だワン。
-キミが一番、心も体もすーっと呼吸が軽くなる姿って、一体どんな姿なんだろうワン？🐾`;
+対話を重ねるなかで、キミの口から、${d_insights}が優しく紡ぎ出されたワン🐾
+これは、キミが自分自身を大切にして、新しく歩き出そうとしている、とても大きな素晴らしい変化の兆しだワン🐾
+${finalQuestion}🐾 虎徹はいつだって、キミの味方だワン🐾`;
+        } else {
+            user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
+きょうは、${topics.join('や')}について、キミが話してくれた${d_facts}について、たくさんお話ししたワン🐾
+日々のなかで起きていた客観的な出来事やエピソードを、ボクに一生懸命届けてくれたことが、一番の確かな事実だワン。
+
+2. あなたが大切にしたいこと（満足点・やりがい・価値観）
+お話のなかで、キミが心から大切にしたいと望んでいるやりがいの軸見えてきたワン🐾
+それは、キミの言葉から伝わってきた${d_values}という想いそのものだワン🐾 この気持ちが、これからのキミの進路をやさしく照らす光になるワン。
+
+3. 現在感じている葛藤や課題（心のひっかかり・悩み）
+いまキミの心が少し重たくなっている引っかかりは、${d_struggles}という葛藤のようだワン…。
+周りのために気を使いすぎたり、期待に実直に応えようとするあまり、自分の「本当の気持ち」をどこかに置き忘れて、心が疲れちゃっているのかもしれないワン🐾
+
+4. 対話を通じて言葉にした「あなた自身の気づき」
+今日、ボクたちがいっしょにお話しするなかで、キミは${d_insights}という、とっても尊いきらめく気づきを自分の言葉で掴み取ったワン🐾
+これは、キミ自身の力でつくりだした、主タイトルで素晴らしい第一歩だワン！
+${finalQuestion}🐾`;
+        }
     } else {
+        const h_facts = p.facts.map(f => `「${f}」という具体的現状`).join('、および');
+        const h_values = p.values.map(v => `「${v}」という主体的な価値志向`).join('、および');
+        const h_struggles = p.struggles.map(s => `「${s}」という構造的な葛藤`).join('、および');
+        const h_insights = p.insights.map(i => `「${i}」という主観的な認識の深まり`).join('、および');
+
         user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
-相談者は、現在置かれている客観的な環境として、${topics.join('や')}に直面しています。
-日々、周囲からの高い要求に対して実直に役割を遂行している一方で、主観を排した客観的な事実として、今後のキャリアパスや働き方に強い不確実性を感じている状況です。
+相談者は、現在直面している客観的な状況として、${topics.join('や')}に関する${h_facts}について語られました。
+日常の中で生じている具体的な出来事や客観的事実が多面的に提示され、カウンセラーとの間でありのままに共有されました。
 
 2. あなたが大切にしたいこと（満足点・やりがい・価値観）
-対話の分析から見出された相談者の根源的なやりがいと価値観は、「他者への貢献による確かな承認」と「自己の専門性の継続的な向上」にあります。
-これは、過去の成功体験において高い主体性を発揮していた瞬間とも深く紐づいており、今後のキャリア形成における極めて重要な意思決定基準（軸）となります。
+対話のファクト分析から確認された相談者の根源的なやりがいや満足の軸は、${h_values}に強く根ざしています。
+これは外部から与えられた目標ではなく、本人が対話において一貫して重視し、言及された内発的動機に基づく極めて重要な選択基準です。
 
 3. 現在感じている葛藤や課題（心のひっかかり・悩み）
-現在抱えている主要な葛藤は、期待される外部の役割への「過適応」と、自己が内に秘める本音（真の願望）との不一致です。
-周囲の調和を重んじる性質が、本人の感情の抑圧を招き、意思決定を遅らせ、現在の精神的疲弊やキャリアにおける身動きの重さを生み出す心理的要因となっています。
+相談者が内省において自覚されている心理的な摩擦（客観的な課題）は、${h_struggles}にあります。
+周囲の調和を重んじる性質が、本人の感情の抑圧を招き、意思決定を遅らせ、現在の精神的疲弊やキャリアにおける身動きの重さを生み出す心理的要因です。
 
 4. 対話を通じて言葉にした「あなた自身の気づき」
-カウンセリングの後半において、相談者は「役割期待に縛られず、自らの内発的動機に基づく方向性を受け入れることが必要かもしれない」と、主体的な変化への明確な兆しを自らの言葉で獲得しました。
-この認識の変容は、受動的な状況適応から、主観的キャリア開発への確かな一歩を意味しています。
-あなたが本当に大切にしたい『自分自身の軸』を最優先にしたとき、まず手放していい重荷とは何でしょうか。`;
+面談の過程で、相談者は自らの内発的気づきとして、${h_insights}という明確な認知的変容を自律的な言葉で表現されました。
+この自己言及は、受動的な役割適応からの脱却を意味する、主体的キャリア開発のための確固たる最初の一歩を意味しています。
+${finalQuestion}`;
     }
 
     const professional_summary = `【相談者プロフィール】
-年齢：${profile?.age || "未設定"}、現状の葛藤：${profile?.complaint || "現状の整理"}
-エネルギー注力先：${profile?.lifeRoles?.join(', ') || "日常"}
+年齢：${profile?.age || "未設定"}、現状の葛藤：${p.struggles[0] ? p.struggles[0].substring(0, 40) : "現状 of 不確実性"}
+エネルギー注力先：${profile?.lifeRoles?.join(', ') || "自己のキャリア"}
 【キャリアコンサルタント向け引き継ぎ所見】
-対話を通して、クライアントは表面的な「焦り」の奥に、高度な「役割期待への応えすぎ（過適応傾向）」と、本来の「自己発揮」の矛盾に苦しんでいることが明らかになりました。打鍵傾向からは深い内省と、言語化しがたい感情の吐露が示唆されます。
-カウンセラーとの面談初期段階では「行動の提案」よりも、まず本人のこの頑張りそのものを無条件で受容し、安全な心理的土台を再構築することが極めて重要です。`;
+対話を通して、クライアントは「${p.struggles[0] ? p.struggles[0].substring(0, 30) : "周囲との不一致"}」を深く内省し、その中から「${p.values[0] ? p.values[0].substring(0, 30) : "本来の価値観"}」という自律的な軸を再獲得されようとしています。打鍵傾向のゆらぎは、言語化しがたい感情の吐露と深い葛藤を如実に物語っています。
+カウンセラーとの面談初期段階では「具体的なアドバイス」や「評価」を徹底的に排除し、クライアントが語った具体的なファクト（${p.facts[0] ? p.facts[0].substring(0, 20) : "現在のエピソード"}）を受け止める「徹底的受容・リフレクション」を継続することが、心理的安全性を強固に保つ上で極めて重要です。`;
 
     const mockStructured = {
         user_summary,
@@ -443,5 +545,39 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
             '雑談したい'
         ],
         readinessScore: 0.5
+    };
+};
+
+export const generateFactSummary = async (conversations: StoredConversation[]): Promise<FactSummaryData> => {
+    await delay(1500);
+
+    // 会話データから一部の文脈を少しでも反映するようにパースを試みる
+    let detectedHistory = "IT業界での開発業務経験（約3年）、およびチームでの簡単な要件定義・顧客折衝。";
+    let detectedTheme = "現職でのキャリアの不確実性、および今後の方向性の模索。";
+    let detectedConstraints = "できれば都内（在宅併用希望）。残業月20時間以内。英語を使った仕事への微かな憧れ。";
+    let detectedSkills = "Java, Spring Boot, Gitを用いたチーム開発、および顧客からの要望ヒアリング能力。";
+    let detectedNotes = "真面目で責任感が強い一方、周囲の期待に過度に応えようとする傾向（過適応）があります。無理のないスモールステップから提案すると効果的です。";
+
+    const lastConv = conversations[conversations.length - 1];
+    if (lastConv) {
+        const text = JSON.stringify(lastConv);
+        if (text.includes("ゆき")) {
+            detectedHistory = "高校生（18歳）。アルバイト経験なし。家庭環境に深刻な葛藤あり。";
+            detectedTheme = "親との激しい衝突、家出希望、それに伴う精神的トラウマ（フラッシュバック）。";
+            detectedConstraints = "親から身を隠せる安全な居住場所の確保が最優先。物理的に親からのアプローチを遮断する必要あり。";
+            detectedSkills = "過酷な状況下でも助けを求めることのできる能動的なヘルプシーキング能力。";
+            detectedNotes = "DVやトラウマ、社会的孤立を抱えています。キャリア面談という枠組みを超え、まずは福祉・安全保護へのリファー（連携）が極めて重要なフェーズです。";
+        } else if (text.includes("人間関係") || text.includes("上司")) {
+            detectedTheme = "職場での人間関係（特に上司や同僚とのコミュニケーション）における深刻な擦り減り。";
+            detectedConstraints = "精神的疲労が激しいため、まずは休養が必要。または人間関係が穏やかで、自身のペースを維持しやすい環境。";
+        }
+    }
+
+    return {
+        careerHistory: detectedHistory,
+        consultationTheme: detectedTheme,
+        constraintsAndPreferences: detectedConstraints,
+        confirmedSkills: detectedSkills,
+        consultantNotes: detectedNotes
     };
 };

@@ -2,10 +2,11 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.48",
-  "description": "Secure AI Architecture v6.48: インポート時にニックネームが維持・回復されるように修正し、バージョンを6.48に統一",
-  "version": "6.48",
-  "prompt": "",
-  "D7": [],
-  "Yp": []
+  "name": "Career Consulting_6.70",
+  "description": "Secure AI Architecture v6.70: 管理者画面におけるインポート相談者の自動選択・点滅ハイライト・IMPORTEDバッジ・完了トースト、および最終履歴日時への時分表示追加",
+  "version": "6.70",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "brandName": "Career Consulting"
 }

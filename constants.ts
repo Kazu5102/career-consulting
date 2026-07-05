@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.48 - 2026-06-28 - インポート時にニックネームが維持・回復されるように修正し、バージョンを6.48に統一
-export const APP_VERSION = "6.48";
+// v6.70 - 2026-07-04 - 管理者インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、完了トースト、および最終履歴日時への時分表記追加
+export const APP_VERSION = "6.70";
 
 /**
  * AI Service Configuration

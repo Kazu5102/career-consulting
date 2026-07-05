@@ -1,5 +1,5 @@
 
-// components/ImportSecurePackageModal.tsx - v6.48 - 2026-06-28 - インポート時にニックネームが維持・回復されるように修正し、バージョンを6.48に統一
+// components/ImportSecurePackageModal.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、および完了トースト用成功コールバック(案B)の追加
 import React, { useState, useRef } from 'react';
 import DatabaseIcon from './icons/DatabaseIcon';
 import LockIcon from './icons/LockIcon';
@@ -12,9 +12,10 @@ interface ImportSecurePackageModalProps {
   isOpen: boolean;
   onClose: () => void;
   onDataRefresh: () => void;
+  onImportSuccess?: (userId: string, nickname: string) => void;
 }
 
-const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isOpen, onClose, onDataRefresh }) => {
+const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isOpen, onClose, onDataRefresh, onImportSuccess }) => {
   const [fileContent, setFileContent] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [password, setPassword] = useState('');
@@ -42,48 +43,134 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
     setErrorMsg('');
 
     try {
-        // Extract encrypted data from the HTML file
-        const match = fileContent.match(/const encryptedData = "([^"]+)";/);
-        if (!match) throw new Error("無効なファイル形式です。セルフコンテインドHTMLを選択してください。");
+        // 案A: 多重パースエンジンによるHTMLパッケージからの暗号化データの抽出
+        let encryptedData = '';
 
-        const encryptedData = match[1];
+        // 1. DOMParserによる高精度なDOM属性・テキストコンテンツの解析 (HTML要素のIDベース)
+        try {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(fileContent, 'text/html');
+            const payloadEl = doc.getElementById('encrypted-backup-payload') || 
+                              doc.getElementById('encrypted-payload') ||
+                              doc.querySelector('[id*="payload"]');
+            if (payloadEl && payloadEl.textContent) {
+                encryptedData = payloadEl.textContent.trim();
+            }
+        } catch (domErr) {
+            console.warn("DOMParser option failed, trying regex fallback...", domErr);
+        }
+
+        // 2. 正規表現によるコード・テキストレベルでの強力な代替マッチング (表記・改行の揺れを全許容)
+        if (!encryptedData) {
+            const regexPatterns = [
+                /const\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /var\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /let\s+encryptedData\s*=\s*["'`]([^"'`]+)["'`]/,
+                /id="encrypted-backup-payload"[^>]*>([^<]+)</,
+                /id="encrypted-payload"[^>]*>([^<]+)</,
+                /"encryptedData"\s*:\s*["']([^"']+)["']/
+            ];
+
+            for (const pattern of regexPatterns) {
+                const match = fileContent.match(pattern);
+                if (match && match[1]) {
+                    encryptedData = match[1].trim();
+                    break;
+                }
+            }
+        }
+
+        if (!encryptedData) {
+            throw new Error("無効なファイル形式です。セルフコンテインドHTML内に暗号化データが見つかりませんでした。");
+        }
+
+        // データの復号
         const decryptedStr = await decryptData(encryptedData, password);
         const data = JSON.parse(decryptedStr);
 
-        // data looks like { meta: { userId, aiAgent, ... }, summary, chatHistory }
-        const { meta, summary, chatHistory } = data;
-        
-        // 1. Ensure user exists with proper nickname restoration
+        if (!data || typeof data !== 'object') {
+            throw new Error("無効なデータ形式です。");
+        }
+
+        // 3. データ構造の揺れを柔軟にマッピングする統合アダプターの適用
+        let meta = data.meta || {};
+        let summary = data.summary;
+        let chatHistory = data.chatHistory || data.chat_history || data.messages;
+
+        // もし他サイト/エクスポートファイルがHTML閲覧用のバックアップ形式だった場合の対応
+        if (data.data && Array.isArray(data.data) && data.data.length > 0) {
+            const session = data.data[0];
+            meta = {
+                userId: data.userInfo?.id || session.userId || 'imported-user',
+                nickname: data.userInfo?.nickname || '復元ユーザー',
+                aiAgent: session.aiName || 'AIアドバイザー',
+                generatedAt: session.updatedAt || session.date || new Date().toISOString()
+            };
+            summary = session.summary;
+            chatHistory = session.messages;
+        } else if (!meta.userId && data.userId) {
+            // 平坦な古いデータ構造の救済
+            meta = {
+                userId: data.userId,
+                nickname: data.nickname || data.userId,
+                aiAgent: data.aiAgent || 'Repotta.LIFE',
+                generatedAt: data.generatedAt || new Date().toISOString()
+            };
+        }
+
+        if (!meta || typeof meta !== 'object' || !meta.userId) {
+            throw new Error("必要なメタデータ（ユーザーID等）が見つかりません。");
+        }
+
+        // チャット履歴のクレンジング
+        let cleanedChatHistory: any[] = [];
+        if (Array.isArray(chatHistory)) {
+            cleanedChatHistory = chatHistory.filter(m => m && typeof m === 'object').map((m: any) => ({
+                id: m.id || Math.random().toString(36).substr(2, 9),
+                author: typeof m.author === 'string' ? m.author : (m.sender === 'user' ? 'user' : 'ai'),
+                text: typeof m.text === 'string' ? m.text : (m.content != null ? String(m.content) : (m.text != null ? String(m.text) : '')),
+                timestamp: typeof m.timestamp === 'string' ? m.timestamp : (m.date || new Date().toISOString())
+            }));
+        }
+
+        // サマリーのクレンジング
+        let cleanedSummary = '';
+        if (summary != null) {
+            cleanedSummary = typeof summary === 'string' ? summary : JSON.stringify(summary);
+        }
+
+        // 1. ユーザーの存在確認とニックネーム復元
         const currentUsers = await userService.getUsers();
         const existingUser = currentUsers.find(u => u.id === meta.userId);
         const userNickname = meta.nickname || meta.userId;
         if (!existingUser) {
             await userService.saveUsers([...currentUsers, { id: meta.userId, nickname: userNickname, pin: '0000' }]);
         } else if (existingUser.nickname === meta.userId && meta.nickname) {
-            // Restore proper nickname if it was lost in a previous import bug
             const updatedUsers = currentUsers.map(u => u.id === meta.userId ? { ...u, nickname: meta.nickname } : u);
             await userService.saveUsers(updatedUsers);
         }
 
-        // 2. Save conversation
+        // 2. 対話セッションの保存
         const conversation = {
-            id: Date.now(), // Generate new ID to avoid collisions
+            id: Date.now(), // 衝突回避のため新しいタイムスタンプで保存
             userId: meta.userId,
-            aiName: meta.aiAgent,
-            aiType: 'human' as any, // Default to human if not specified or dynamic
+            aiName: meta.aiAgent || 'Repotta.LIFE',
+            aiType: 'human' as any,
             aiAvatar: '',
-            messages: chatHistory,
-            summary: typeof summary === 'string' ? summary : JSON.stringify(summary),
-            date: meta.generatedAt,
+            messages: cleanedChatHistory,
+            summary: cleanedSummary,
+            date: meta.generatedAt || new Date().toISOString(),
             status: 'completed' as const
         };
 
         await conversationService.saveConversation(conversation);
         onDataRefresh();
+        if (onImportSuccess) {
+            onImportSuccess(meta.userId, userNickname);
+        }
         onClose();
-        alert("インポートが完了しました。");
     } catch (err: any) {
-        setErrorMsg("復号に失敗しました。パスワードが間違っているか、ファイルが破損しています。");
+        setErrorMsg("インポートまたは復号に失敗しました。パスワードが間違っているか、ファイル形式が不適合です。");
         console.error(err);
     } finally {
         setIsProcessing(false);

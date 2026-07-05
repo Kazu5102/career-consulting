@@ -1,5 +1,5 @@
 
-// App.tsx - v6.47 - 2026-06-28 - mockGeminiServiceにcheckServerStatusを追加し、アプリ全体のバージョンを6.47に統一
+// App.tsx - v6.68 - 2026-07-04 - 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化
 import React, { useState, useEffect, useCallback } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

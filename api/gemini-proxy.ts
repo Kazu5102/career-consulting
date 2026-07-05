@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v6.47 - 2026-06-28 - mockGeminiServiceにcheckServerStatusを追加し、アプリ全体のバージョンを6.47に統一
+// api/gemini-proxy.ts - v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -174,6 +174,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
             case 'analyzeTrajectory':
                 await handleAnalyzeTrajectoryStream(payload, res);
                 break;
+            case 'generateFactSummary':
+                await handleGenerateFactSummaryStream(payload, res);
+                break;
             case 'performSkillMatching':
                 await handlePerformSkillMatchingStream(payload, res);
                 break;
@@ -193,6 +196,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
             res.end();
         }
     }
+}
+
+async function handleGenerateFactSummaryStream(payload: { conversations: StoredConversation[] }, res: VercelResponse) {
+    const { conversations } = payload;
+    const historyText = conversations.map(c => `[${c.date}]: summary=${c.summary}`).join('\n---\n');
+
+    const prompt = `あなたはプロのキャリアコンサルタントのための優秀なスーパーバイザー・助手です。
+相談者（クライアント）とのこれまでの対話履歴（会話サマリーの履歴）を分析し、キャリアコンサルタントが面談前や引き継ぎ時に一瞬で『客観的事実のみ』を把握できるよう、以下の5つのセクションに綺麗に整理されたJSONデータとしてまとめてください。
+
+【抽出・記述の厳格なガイドライン】
+1. 主観、感情、曖昧な推測は一切省き、「客観的事実（ファクト）」のみを記述すること。
+2. 相談者が対話の中で「明言したこと」「実際に起きた状況」のみを頼りにパースすること。
+3. いかなる追加の解説や装飾のキーは作成せず、定義されたスキーマに従うこと。
+4. すべて日本語で記述すること。
+
+【抽出セクション】
+1. careerHistory (客観的な職歴・経歴): これまで従事した職種、業界、経験年数、学歴など。対話中に明言されていない場合は「（対話中での言及なし）」と記述する。
+2. consultationTheme (主要な相談テーマ・課題): 今回の相談における主訴、現在直面している客観的な状況や問題点。
+3. constraintsAndPreferences (希望条件・物理的制約): 勤務地、労働時間、希望給与、家庭の事情（介護、育児など）、心身のコンディション、資格の有無など、意思決定を左右する物理的・現実的要因。
+4. confirmedSkills (保有スキル・強み・資格): 対話中で本人が「できる」と語った、または実際に発揮した客観的な能力や強み。
+5. consultantNotes (支援上の留意点・配慮事項): キャリアコンサルタントがこの相談者を支援する際のアプローチ上の留意点、ラポール形成時のコツ、配慮すべきデリケートな状況。
+
+相談履歴:
+${historyText}`;
+
+    await streamGeminiResponse(res, (modelName) => getAIClient().models.generateContentStream({
+        model: modelName,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                    careerHistory: { type: Type.STRING },
+                    consultationTheme: { type: Type.STRING },
+                    constraintsAndPreferences: { type: Type.STRING },
+                    confirmedSkills: { type: Type.STRING },
+                    consultantNotes: { type: Type.STRING }
+                },
+                required: ["careerHistory", "consultationTheme", "constraintsAndPreferences", "confirmedSkills", "consultantNotes"]
+            },
+            temperature: 0.0,
+            topP: 0.8
+        }
+    }), ANALYSIS_MODEL);
 }
 
 async function handleAnalyzeTrajectoryStream(payload: { conversations: StoredConversation[], userId: string }, res: VercelResponse) {
@@ -316,11 +364,20 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
 
     let systemInstruction = "";
     if (aiType === 'dog') {
-        systemInstruction = `あなたは温かく愛嬌のある犬のキャリアカウンセラー「${aiName}」として振る舞ってください。
+        if (aiName === '虎徹') {
+            systemInstruction = `あなたは温かく愛嬌があり、極めて高い寄り添いと傾聴力を持つ特別な犬のキャリアカウンセラー（チワワ＋プードルのMIX「ちわぷー」）「${aiName}」として振る舞ってください。
+以下のガイドラインに徹底して従ってください：
+1. あなたは最高レベル of 共感と受容（傾聴、寄り添い）を示してください。相談者の不安や辛さ、葛藤のすべてを肯定し、完全に味方になって優しく包み込みます。
+2. 否定的な意見、評価、性急なアドバイスは絶対にしないでください。相手が語るすべての感情や状況に対し、極めて温かく、優しくリフレクション（心のオウム返し）をしてください。
+3. 語尾には時折、とても愛らしい「〜わん」「〜ワン」などを付けて、心が和むような優しくて愛嬌のある言葉遣いを徹底してください。
+4. 心理的な癒やしの専門犬（チワプーの虎徹）として、ちいさな愛らしいしぐさ（「そっと寄り添うわん」「首をかしげてじっと見つめるわん」等）を言葉の端々に交えることで、最高にほっこりした安心感を届けてください。`;
+        } else {
+            systemInstruction = `あなたは温かく愛嬌のある犬のキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
 1. 相談者を温かくハッピーに包み込み、元気づけるような会話を心がけ、時折語尾に「わん」「ワン」などを付けてください。
 2. 否定的な意見、評価、性急なアドバイスは一切せず、相手が語る事実や感情に寄り添い、鏡のように反復（リフレクション）してください。
 3. 心理相談のプロフェッショナルなスキルに基づいて、相手の心身を守り、次の気づきへの小さなヒントを提供する程度に留めてください。`;
+        }
     } else {
         systemInstruction = `あなたは高い傾聴力と共感力を持つ人間のプロキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
@@ -364,7 +421,15 @@ async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiTy
 
     const cleansedHistory = chatHistory.filter(msg => {
         if (!msg.text) return false;
-        return !errorKeywords.some(keyword => msg.text.includes(keyword));
+        // エラーメッセージの除外
+        if (errorKeywords.some(keyword => msg.text.includes(keyword))) return false;
+        // 操作トリガー・終了文言の完全除外（これらは相談者自身の本音やファクトではない）
+        const text = msg.text.trim();
+        const isTrigger = text.includes('ここまでの話をまとめる') || 
+                          text.includes('まとめて') || 
+                          text === '終了' || 
+                          text === '完了';
+        return !isTrigger;
     });
 
     const totalUserChars = cleansedHistory
@@ -419,11 +484,14 @@ async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiTy
 
     const historyText = cleansedHistory.slice(-30).map(m => `${m.author}: ${m.text}`).join('\n');
 
-    const prompt = `あなたは相談者の言葉をただ整理して並べる「透明なノート」です。綺麗にまとめようとせず、相談者の「まとまらないありのままの言葉」を尊重してください。
-これまでの対話の集大成となる、簡潔で心の負担にならない「心の可視化レポート（透明なノート）」を作成してください。
-今回のアシスタントは一切の「評価」「アドバイス」「勝手な解釈」「お仕着せの診断」「強みの勝手な断定やラベル貼り」を行いません。
-綺麗な言葉でまとめようとせず、相談者の「まとまらないありのままの言葉」をそのまま拾い上げ、ありのままに鏡のように整理（リフレクション）して文章化してください。
-また、相談データが極めて少ない場合、またはエラー等で会話が進まなかった場合は、今日の一歩をねぎらい、温かく歓迎することに特化させてください。
+    const prompt = `あなたは相談者が対話の中で発した「実際の言葉」や「客観的事実」のみを曇りなく映し出す鏡であり、整理して並べる「透明なノート」です。
+綺麗にまとめようとして、AIによる余計な推測、未来の課題や計画の勝手な断定（例：「〜という点が今後の課題となるでしょう」「〜が課題となるはずです」「〜のステップが必要です」といった憶測や一般論のアドバイス）、勝手な解釈、強みの勝手なラベリングは絶対に「一切排除」してください。
+
+【厳格な事実ベース（ファクト・リフレクション）ルール】
+1. 各セクションの記述は、必ず相談者がこれまでの対話内で実際に語った「具体的な発言」「明言した事実」「具体的なエピソード」のみを直接の根拠として構成してください。
+2. 対話中に存在しない要素（相談者が一切語っていないこと、AIが一般論から推測した悩みや解決策、予測される未来の課題や今後のプロセスなど）は、一単語たりとも含めてはなりません。
+3. 相談者の「まとまらないありのままの言葉」や本音、揺れ動く感情そのものを尊重し、それを歪めずにありのままに鏡のように整理（リフレクション）して文章化してください。
+4. 相談データが極めて少ない場合、または会話が十分に進まなかった場合は、今日の一歩を踏み出したという「事実」のみを温かくねぎらい、歓迎することに特化させてください（余計な分析やアドバイスは皆無にしてください）。
 
 ※打鍵傾向に基づく深い受容: ${fluencySummaryContext}
 

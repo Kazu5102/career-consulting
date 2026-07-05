@@ -1,8 +1,8 @@
 
-// components/AnalysisDisplay.tsx - v6.45 - 2026-06-16 - タブ指定に合わせた条件レンダリング、未実行時プレースホルダー、モバイルレスポンシブ極小調和の導入
+// components/AnalysisDisplay.tsx - v6.60 - 2026-07-02 - タブ指定に合わせた条件レンダリング、未実行時プレースホルダー、モバイルレスポンシブ極小調和の導入
 import React, { useState, useEffect } from 'react';
 import { marked } from 'marked';
-import { TrajectoryAnalysisData, AnalysisStateItem, SkillMatchingResult } from '../types';
+import { TrajectoryAnalysisData, AnalysisStateItem, SkillMatchingResult, FactSummaryData } from '../types';
 import SparklesIcon from './icons/SparklesIcon';
 import TrajectoryIcon from './icons/TrajectoryIcon';
 import TargetIcon from './icons/TargetIcon';
@@ -15,9 +15,17 @@ import ClipboardIcon from './icons/ClipboardIcon';
 interface AnalysisDisplayProps {
     trajectoryState?: AnalysisStateItem<TrajectoryAnalysisData>;
     skillMatchingState?: AnalysisStateItem<SkillMatchingResult>;
+    factSummaryState?: AnalysisStateItem<FactSummaryData>;
     comprehensiveState?: AnalysisStateItem<any>;
-    activeTab?: 'trajectory' | 'skillMatching';
+    activeTab?: 'trajectory' | 'skillMatching' | 'factSummary';
 }
+
+const FACT_SUMMARY_PHASES = [
+    { threshold: 20, label: "対話ログの客観フィルタリング...", detail: "主観や修飾語を排除し、相談者が発言した純粋なファクトのみを分離中" },
+    { threshold: 50, label: "職歴・経歴要素のパース...", detail: "対話内での業界、職種、経験年数、現状の勤務形態を時系列統合" },
+    { threshold: 80, label: "物理的制約・強みの抽出...", detail: "家庭の事情、配慮事項、自己発揮スキルの客観的紐解き" },
+    { threshold: 95, label: "コンサルタント引き継ぎメモの整理...", detail: "安全対策、ラポール形成に必要な注意点、要保護度を要約中" }
+];
 
 const TRAJECTORY_PHASES = [
     { threshold: 15, label: "コンテキストの初期化...", detail: "相談履歴データの構造化と時系列ソートを実行中" },
@@ -59,11 +67,45 @@ const AnalysisErrorFallback: React.FC<{ type: string; error: string }> = ({ type
     );
 };
 
-const ProgressiveAnalysisLoader: React.FC<{ type: 'trajectory' | 'skillMatching' }> = ({ type }) => {
+const ProgressiveAnalysisLoader: React.FC<{ type: 'trajectory' | 'skillMatching' | 'factSummary' }> = ({ type }) => {
     const [progress, setProgress] = useState(0);
     const [phaseIndex, setPhaseIndex] = useState(0);
-    const phases = type === 'trajectory' ? TRAJECTORY_PHASES : SKILL_MATCHING_PHASES;
-    const accentColor = type === 'trajectory' ? 'sky' : 'emerald';
+    const phases = type === 'trajectory' ? TRAJECTORY_PHASES : type === 'skillMatching' ? SKILL_MATCHING_PHASES : FACT_SUMMARY_PHASES;
+    
+    const colors = {
+        trajectory: {
+            text: 'text-sky-600',
+            ping: 'bg-sky-400',
+            bgDot: 'bg-sky-500',
+            gradient: 'bg-gradient-to-r from-sky-400 to-indigo-500',
+            boxBg: 'bg-sky-50/50 border-sky-100',
+            boxText: 'text-sky-900',
+            borderT: 'border-sky-100',
+            pulseDot: 'bg-sky-400'
+        },
+        skillMatching: {
+            text: 'text-emerald-600',
+            ping: 'bg-emerald-400',
+            bgDot: 'bg-emerald-500',
+            gradient: 'bg-gradient-to-r from-emerald-400 to-teal-500',
+            boxBg: 'bg-emerald-50/50 border-emerald-100',
+            boxText: 'text-emerald-900',
+            borderT: 'border-emerald-100',
+            pulseDot: 'bg-emerald-400'
+        },
+        factSummary: {
+            text: 'text-amber-600',
+            ping: 'bg-amber-400',
+            bgDot: 'bg-amber-500',
+            gradient: 'bg-gradient-to-r from-amber-400 to-orange-500',
+            boxBg: 'bg-amber-50/50 border-amber-100',
+            boxText: 'text-amber-900',
+            borderT: 'border-amber-100',
+            pulseDot: 'bg-amber-500'
+        }
+    };
+
+    const c = colors[type];
 
     useEffect(() => {
         const interval = setInterval(() => {
@@ -95,10 +137,10 @@ const ProgressiveAnalysisLoader: React.FC<{ type: 'trajectory' | 'skillMatching'
             <div className="w-full max-w-lg">
                 <div className="flex justify-between items-end mb-5">
                     <div className="space-y-1.5">
-                        <p className={`text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${type === 'trajectory' ? 'text-sky-600' : 'text-emerald-600'}`}>
+                        <p className={`text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${c.text}`}>
                             <span className="relative flex h-2.5 w-2.5">
-                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${type === 'trajectory' ? 'bg-sky-400' : 'bg-emerald-400'}`}></span>
-                                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${type === 'trajectory' ? 'bg-sky-500' : 'bg-emerald-500'}`}></span>
+                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${c.ping}`}></span>
+                                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${c.bgDot}`}></span>
                             </span>
                             AI Processing: Phase {phaseIndex + 1} / 4
                         </p>
@@ -109,20 +151,20 @@ const ProgressiveAnalysisLoader: React.FC<{ type: 'trajectory' | 'skillMatching'
                 
                 <div className="w-full bg-slate-100 h-4 rounded-full overflow-hidden shadow-inner mb-8 relative">
                     <div 
-                        className={`h-full transition-all duration-300 ease-out relative ${type === 'trajectory' ? 'bg-gradient-to-r from-sky-400 to-indigo-500' : 'bg-gradient-to-r from-emerald-400 to-teal-500'}`}
+                        className={`h-full transition-all duration-300 ease-out relative ${c.gradient}`}
                         style={{ width: `${progress}%` }}
                     >
                         <div className="absolute inset-0 bg-white/30 animate-[shimmer_2s_infinite]"></div>
                     </div>
                 </div>
 
-                <div className={`p-8 rounded-3xl border shadow-sm ${type === 'trajectory' ? 'bg-sky-50/50 border-sky-100' : 'bg-emerald-50/50 border-emerald-100'}`}>
-                    <p className={`text-sm font-bold leading-relaxed ${type === 'trajectory' ? 'text-sky-900' : 'text-emerald-900'}`}>
+                <div className={`p-8 rounded-3xl border shadow-sm ${c.boxBg}`}>
+                    <p className={`text-sm font-bold leading-relaxed ${c.boxText}`}>
                         {currentPhase.detail}
                     </p>
-                    <div className={`flex items-center gap-3 mt-4 pt-4 border-t ${type === 'trajectory' ? 'border-sky-100' : 'border-emerald-100'}`}>
-                        <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${type === 'trajectory' ? 'bg-sky-400' : 'bg-emerald-400'}`}></div>
-                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Protocol 3.0 Analysis Engine</p>
+                    <div className={`flex items-center gap-3 mt-4 pt-4 border-t ${c.borderT}`}>
+                        <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${c.pulseDot}`}></div>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest font-mono">Protocol 3.0 Analysis Engine</p>
                     </div>
                 </div>
             </div>
@@ -403,16 +445,111 @@ const SkillMatchingContent: React.FC<{ data: SkillMatchingResult }> = ({ data })
     );
 };
 
-const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ trajectoryState, skillMatchingState, activeTab = 'trajectory' }) => {
+const FactSummaryContent: React.FC<{ data: FactSummaryData }> = ({ data }) => {
+    return (
+        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <section className="bg-slate-900 text-white p-6 sm:p-8 rounded-[2.5rem] shadow-xl border border-slate-800">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                        <div className="flex items-center gap-2 mb-1">
+                            <span className="bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[9px] px-2 py-0.5 rounded font-mono font-black tracking-widest uppercase">
+                                FACT ONLY REPORT
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-bold">キャリアコンサルタント引き継ぎ用</span>
+                        </div>
+                        <h2 className="text-xl sm:text-2xl font-black tracking-tight">客観的事実サマリー（コンサルタント支援用ファクト）</h2>
+                    </div>
+                    <span className="text-xs bg-white/10 px-3 py-1.5 rounded-full font-bold text-slate-300 whitespace-nowrap">
+                        🔒 メモリ上でのみ展開・非永続化
+                    </span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed mt-4 font-semibold">
+                    ※このサマリーはAIがクライアントの対話サマリー履歴から「客観的事実」のみをノイズレスに抽出したものです。コンサルタントの見立て（主観）を混同せず、面談前の要約確認としてご活用ください。
+                </p>
+            </section>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* 職歴・経歴 */}
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        <div className="flex items-center gap-3 mb-4">
+                            <span className="w-8 h-8 rounded-xl bg-sky-50 flex items-center justify-center text-sky-600 font-black text-sm">💼</span>
+                            <h3 className="font-extrabold text-slate-800 text-base">客観的な職歴・経歴</h3>
+                        </div>
+                        <p className="text-sm text-slate-700 leading-relaxed font-semibold whitespace-pre-wrap">
+                            {data.careerHistory}
+                        </p>
+                    </div>
+                </div>
+
+                {/* 主要な相談テーマ・課題 */}
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        <div className="flex items-center gap-3 mb-4">
+                            <span className="w-8 h-8 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600 font-black text-sm">🎯</span>
+                            <h3 className="font-extrabold text-slate-800 text-base">主要な相談テーマ・課題</h3>
+                        </div>
+                        <p className="text-sm text-slate-700 leading-relaxed font-semibold whitespace-pre-wrap">
+                            {data.consultationTheme}
+                        </p>
+                    </div>
+                </div>
+
+                {/* 希望条件・物理的制約 */}
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        <div className="flex items-center gap-3 mb-4">
+                            <span className="w-8 h-8 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 font-black text-sm">⚙️</span>
+                            <h3 className="font-extrabold text-slate-800 text-base">希望条件・物理的制約</h3>
+                        </div>
+                        <p className="text-sm text-slate-700 leading-relaxed font-semibold whitespace-pre-wrap">
+                            {data.constraintsAndPreferences}
+                        </p>
+                    </div>
+                </div>
+
+                {/* 保有スキル・強み・資格 */}
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        <div className="flex items-center gap-3 mb-4">
+                            <span className="w-8 h-8 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 font-black text-sm">✨</span>
+                            <h3 className="font-extrabold text-slate-800 text-base">保有スキル・強み・資格</h3>
+                        </div>
+                        <p className="text-sm text-slate-700 leading-relaxed font-semibold whitespace-pre-wrap">
+                            {data.confirmedSkills}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            {/* 支援上の留意点・配慮事項 */}
+            <section className="bg-amber-50/50 border border-amber-200 p-6 sm:p-8 rounded-[2.5rem] relative overflow-hidden">
+                <div className="flex items-center gap-3 mb-4">
+                    <span className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center text-amber-700 font-black text-lg">💡</span>
+                    <h3 className="text-lg font-black text-amber-900 tracking-tight">支援上の留意点・配慮事項</h3>
+                </div>
+                <p className="text-slate-800 text-sm font-bold leading-relaxed whitespace-pre-wrap">
+                    {data.consultantNotes}
+                </p>
+            </section>
+        </div>
+    );
+};
+
+const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ trajectoryState, skillMatchingState, factSummaryState, activeTab = 'trajectory' }) => {
     // Determine which loader to show based on loading state of the active tab
     if (activeTab === 'trajectory' && trajectoryState?.status === 'loading') return <ProgressiveAnalysisLoader type="trajectory" />;
     if (activeTab === 'skillMatching' && skillMatchingState?.status === 'loading') return <ProgressiveAnalysisLoader type="skillMatching" />;
+    if (activeTab === 'factSummary' && factSummaryState?.status === 'loading') return <ProgressiveAnalysisLoader type="factSummary" />;
 
     if (activeTab === 'trajectory' && trajectoryState?.status === 'error' && trajectoryState.error) {
         return <AnalysisErrorFallback type="軌跡分析" error={trajectoryState.error} />;
     }
     if (activeTab === 'skillMatching' && skillMatchingState?.status === 'error' && skillMatchingState.error) {
         return <AnalysisErrorFallback type="適職診断" error={skillMatchingState.error} />;
+    }
+    if (activeTab === 'factSummary' && factSummaryState?.status === 'error' && factSummaryState.error) {
+        return <AnalysisErrorFallback type="事実要約" error={factSummaryState.error} />;
     }
 
     return (
@@ -423,6 +560,10 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ trajectoryState, skil
             
             {activeTab === 'skillMatching' && skillMatchingState?.status === 'success' && skillMatchingState.data && (
                 <SkillMatchingContent data={skillMatchingState.data} />
+            )}
+
+            {activeTab === 'factSummary' && factSummaryState?.status === 'success' && factSummaryState.data && (
+                <FactSummaryContent data={factSummaryState.data} />
             )}
             
             {/* If the active tab has not been run (idle), show a polished explanatory placeholder */}
@@ -446,6 +587,18 @@ const AnalysisDisplay: React.FC<AnalysisDisplayProps> = ({ trajectoryState, skil
                     <h3 className="text-base sm:text-lg font-black text-slate-800">適職能力診断が未実行です</h3>
                     <p className="text-xs sm:text-sm font-bold text-slate-400 mt-2 max-w-md leading-relaxed px-4">
                         これまでの対話から相談者の本質的な強み、自己効力感の高い領域、今後習得すべきコンピテンシーを定量マップ化し、推薦業界と学習課題を明示します。
+                    </p>
+                </div>
+            )}
+
+            {activeTab === 'factSummary' && (factSummaryState?.status === 'idle' || !factSummaryState) && (
+                <div className="p-8 sm:p-12 flex flex-col items-center justify-center bg-white rounded-[2.5rem] border border-dashed border-slate-200 text-center shadow-sm animate-in fade-in duration-300">
+                    <div className="w-14 sm:w-16 h-14 sm:h-16 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600 mb-4 shadow-inner">
+                        <span className="text-2xl">📋</span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-slate-800">事実要約が未実行です</h3>
+                    <p className="text-xs sm:text-sm font-bold text-slate-400 mt-2 max-w-md leading-relaxed px-4">
+                        これまでの相談サマリー履歴から「客観的事実（経歴、相談テーマ、物理的制約、強み、支援時の配慮事項）」のみを抽出し、コンサルタント用カルテとして瞬時に整理します。
                     </p>
                 </div>
             )}

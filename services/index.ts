@@ -1,8 +1,8 @@
-// services/index.ts - v5.93 - 2026-05-24 - Model Upgrade - Version Sync
+// services/index.ts - v6.60 - 2026-07-02 - Model Upgrade - Version Sync
 import * as realService from './geminiService';
 import * as mockService from './mockGeminiService';
 import { trackApiUsage } from './usageTrackingService';
-import type { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, UserProfile } from '../types';
+import type { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
 // Environment detection
@@ -80,4 +80,9 @@ export const performSkillMatching = (conversations: StoredConversation[]): Promi
 export const generateSuggestions = (messages: ChatMessage[], currentDraft?: string): Promise<{ suggestions: string[], readinessScore: number }> => {
     trackApiUsage(messages.map(m => m.text).join('') + (currentDraft || ''), '');
     return activeService.generateSuggestions(messages, currentDraft);
+};
+
+export const generateFactSummary = (conversations: StoredConversation[]): Promise<FactSummaryData> => {
+    trackApiUsage(conversations.map(s => s.summary).join(''), '');
+    return activeService.generateFactSummary(conversations);
 };

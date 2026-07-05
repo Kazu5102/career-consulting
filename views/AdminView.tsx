@@ -1,13 +1,13 @@
 
-// views/AdminView.tsx - v6.45 - 2026-06-16 - 軌跡分析・適職診断のリバランスシームレス切替タブ＆モバイルはみ出し防止極小調和
+// views/AdminView.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、完了トースト、および最終履歴日時への時分表記追加
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
-import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry } from '../types';
+import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
 import { demoPatternA, demoPatternB } from '../data/demoMockData';
 import * as userService from '../services/userService';
 import * as conversationService from '../services/conversationService';
 import * as analysisService from '../services/analysisService';
-import { analyzeTrajectory, performSkillMatching } from '../services/index';
+import { analyzeTrajectory, performSkillMatching, generateFactSummary } from '../services/index';
 import { addLogEntry } from '../services/devLogService';
 import { getUsageData, UsageData, clearUsageData } from '../services/usageTrackingService';
 import { FEATURES } from '../constants';
@@ -48,6 +48,22 @@ const AdminView: React.FC = () => {
     const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
     const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
     const [checkedUserIds, setCheckedUserIds] = useState<Set<string>>(new Set());
+
+    const [justImportedUserId, setJustImportedUserId] = useState<string | null>(null);
+    const [importSuccessMessage, setImportSuccessMessage] = useState<string | null>(null);
+
+    const handleImportSuccess = (userId: string, nickname: string) => {
+        setImportSuccessMessage(`インポート完了：${nickname}さん（ID: ${userId}）のデータを統合し、自動選択しました。`);
+        handleUserSelect(userId);
+        setJustImportedUserId(userId);
+        
+        setTimeout(() => {
+            setJustImportedUserId(null);
+        }, 8000);
+        setTimeout(() => {
+            setImportSuccessMessage(null);
+        }, 5000);
+    };
 
     const loadData = useCallback(async () => {
         const u = await userService.getUsers();
@@ -94,7 +110,8 @@ const AdminView: React.FC = () => {
             setAnalyses({
                 trajectory: { status: 'success', data: demoPatternA, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
         } else if (mode === 'patternB') {
             const demoUser: UserInfo = { id: demoPatternB.userId, nickname: "ゆき（18歳デモ）", pin: "0000" };
@@ -131,14 +148,16 @@ const AdminView: React.FC = () => {
             setAnalyses({
                 trajectory: { status: 'success', data: demoPatternB, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
         } else {
             setSelectedUserId(null);
             setAnalyses({
                 trajectory: { status: 'idle', data: null, error: null },
                 skillMatching: { status: 'idle', data: null, error: null },
-                hiddenPotential: { status: 'idle', data: null, error: null }
+                hiddenPotential: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             });
             // 通常データをリロード
             const u = await userService.getUsers();
@@ -152,11 +171,12 @@ const AdminView: React.FC = () => {
     const [analyses, setAnalyses] = useState<AnalysesState>({
         trajectory: { status: 'idle', data: null, error: null },
         skillMatching: { status: 'idle', data: null, error: null },
-        hiddenPotential: { status: 'idle', data: null, error: null }
+        hiddenPotential: { status: 'idle', data: null, error: null },
+        factSummary: { status: 'idle', data: null, error: null }
     });
     
     // 表示中のアクティブな分析タブ
-    const [activeAnalysisTab, setActiveAnalysisTab] = useState<'trajectory' | 'skillMatching'>('trajectory');
+    const [activeAnalysisTab, setActiveAnalysisTab] = useState<'trajectory' | 'skillMatching' | 'factSummary'>('trajectory');
     
     // History Data
     const [analysisHistoryList, setAnalysisHistoryList] = useState<AnalysisHistoryEntry[]>([]);
@@ -164,7 +184,7 @@ const AdminView: React.FC = () => {
     const [isMobileHistoryOpen, setIsMobileHistoryOpen] = useState(false);
 
     // Display counts of historical analyses for the selected user
-    const [historyCounts, setHistoryCounts] = useState({ trajectory: 0, skillMatching: 0 });
+    const [historyCounts, setHistoryCounts] = useState({ trajectory: 0, skillMatching: 0, factSummary: 0 });
 
     const [isAddTextModalOpen, setIsAddTextModalOpen] = useState(false);
     const [isDevLogModalOpen, setIsDevLogModalOpen] = useState(false);
@@ -191,12 +211,14 @@ const AdminView: React.FC = () => {
                 .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             
             const latest = userConvs[0];
-            const isHighRisk = userConvs.some(c => 
-                c.summary.includes('要介入') || 
-                c.summary.includes('危険') || 
-                c.summary.includes('死') || 
-                c.messages.some(m => /死にたい|自殺|消えたい|終わりにしたい/.test(m.text))
-            );
+            const isHighRisk = userConvs.some(c => {
+                const summaryStr = typeof c.summary === 'string' ? c.summary : '';
+                const hasRiskKeyword = summaryStr.includes('要介入') || 
+                                       summaryStr.includes('危険') || 
+                                       summaryStr.includes('死');
+                const hasMessageRisk = Array.isArray(c.messages) && c.messages.some(m => m && typeof m.text === 'string' && /死にたい|自殺|消えたい|終わりにしたい/.test(m.text));
+                return hasRiskKeyword || hasMessageRisk;
+            });
 
             meta[u.id] = {
                 lastDate: latest?.date || '',
@@ -250,7 +272,7 @@ const AdminView: React.FC = () => {
     // Refresh history counts when user is selected or analysis completes
     const refreshHistoryCounts = useCallback(() => {
         if (!selectedUserId) {
-            setHistoryCounts({ trajectory: 0, skillMatching: 0 });
+            setHistoryCounts({ trajectory: 0, skillMatching: 0, factSummary: 0 });
             setAnalysisHistoryList([]);
             return;
         }
@@ -259,7 +281,8 @@ const AdminView: React.FC = () => {
         setAnalysisHistoryList(history);
         setHistoryCounts({
             trajectory: history.filter(h => h.type === 'trajectory').length,
-            skillMatching: history.filter(h => h.type === 'skillMatching').length
+            skillMatching: history.filter(h => h.type === 'skillMatching').length,
+            factSummary: history.filter(h => h.type === 'factSummary').length
         });
     }, [selectedUserId]);
 
@@ -312,13 +335,16 @@ const AdminView: React.FC = () => {
             ...prev,
             trajectory: type === 'trajectory' ? { status: 'loading', data: null, error: null } : prev.trajectory,
             skillMatching: type === 'skillMatching' ? { status: 'loading', data: null, error: null } : prev.skillMatching,
+            factSummary: type === 'factSummary' ? { status: 'loading', data: null, error: null } : prev.factSummary,
             hiddenPotential: { status: 'idle', data: null, error: null }
         }));
 
         try {
             const data = type === 'trajectory' 
                 ? await analyzeTrajectory(selectedUserConversations, targetUserId) 
-                : await performSkillMatching(selectedUserConversations);
+                : type === 'skillMatching'
+                ? await performSkillMatching(selectedUserConversations)
+                : await generateFactSummary(selectedUserConversations);
             
             // RACE CONDITION CHECK:
             // Ensure the user hasn't changed while analysis was running
@@ -348,6 +374,7 @@ const AdminView: React.FC = () => {
         const history = analysisService.getAnalysisHistory(userId);
         const latestTrajectory = history.find(h => h.type === 'trajectory');
         const latestSkill = history.find(h => h.type === 'skillMatching');
+        const latestFact = history.find(h => h.type === 'factSummary');
         
         setAnalyses({
             trajectory: latestTrajectory 
@@ -355,6 +382,9 @@ const AdminView: React.FC = () => {
                 : { status: 'idle', data: null, error: null },
             skillMatching: latestSkill
                 ? { status: 'success', data: latestSkill.data as any, error: null }
+                : { status: 'idle', data: null, error: null },
+            factSummary: latestFact
+                ? { status: 'success', data: latestFact.data as any, error: null }
                 : { status: 'idle', data: null, error: null },
             hiddenPotential: { status: 'idle', data: null, error: null }
         });
@@ -368,16 +398,26 @@ const AdminView: React.FC = () => {
             setAnalyses(prev => ({
                 ...prev,
                 trajectory: { status: 'success', data: entry.data as any, error: null },
-                skillMatching: { status: 'idle', data: null, error: null }
+                skillMatching: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             }));
             setActiveAnalysisTab('trajectory');
         } else if (entry.type === 'skillMatching') {
             setAnalyses(prev => ({
                 ...prev,
                 skillMatching: { status: 'success', data: entry.data as any, error: null },
-                trajectory: { status: 'idle', data: null, error: null }
+                trajectory: { status: 'idle', data: null, error: null },
+                factSummary: { status: 'idle', data: null, error: null }
             }));
             setActiveAnalysisTab('skillMatching');
+        } else if (entry.type === 'factSummary') {
+            setAnalyses(prev => ({
+                ...prev,
+                factSummary: { status: 'success', data: entry.data as any, error: null },
+                trajectory: { status: 'idle', data: null, error: null },
+                skillMatching: { status: 'idle', data: null, error: null }
+            }));
+            setActiveAnalysisTab('factSummary');
         }
         // Scroll to top on mobile to see the content
         if (window.innerWidth < 1024) {
@@ -387,7 +427,7 @@ const AdminView: React.FC = () => {
     };
 
     // 表示切替を安全かつ一瞬で行うスマート関数 (既存履歴があればキャッシュロード、無ければ初回計算)
-    const handleToggleOrRun = async (type: 'trajectory' | 'skillMatching', forceRerun: boolean = false) => {
+    const handleToggleOrRun = async (type: 'trajectory' | 'skillMatching' | 'factSummary', forceRerun: boolean = false) => {
         if (!selectedUserId) return;
 
         setActiveAnalysisTab(type);
@@ -409,7 +449,7 @@ const AdminView: React.FC = () => {
         }
     };
 
-    const onActionButtonClick = async (type: 'trajectory' | 'skillMatching') => {
+    const onActionButtonClick = async (type: 'trajectory' | 'skillMatching' | 'factSummary') => {
         // 現在すでに該当タブを表示しており、計算に成功している場合は「最新データで再コンパイル(forceRerun)」と解釈！
         // 別のタブを表示中、または未実行のときは、既存データのシームレス切り替えロードと解釈！
         const isAlreadyActive = activeAnalysisTab === type && analyses[type].status === 'success';
@@ -441,9 +481,9 @@ const AdminView: React.FC = () => {
                 <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
                         <span className={`text-[10px] font-black uppercase tracking-widest w-fit px-1.5 py-0.5 rounded ${
-                            entry.type === 'trajectory' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'
+                            entry.type === 'trajectory' ? 'bg-sky-100 text-sky-700' : entry.type === 'skillMatching' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
                         }`}>
-                            {entry.type === 'trajectory' ? 'Trajectory' : 'Skill Match'}
+                            {entry.type === 'trajectory' ? 'Trajectory' : entry.type === 'skillMatching' ? 'Skill Match' : 'Fact Summary'}
                         </span>
                         {isLatest && (
                             <span className="text-[8px] font-black bg-emerald-500 text-white px-1.5 py-0.5 rounded-full shadow-sm">LATEST</span>
@@ -487,17 +527,21 @@ const AdminView: React.FC = () => {
                     </div>
                 </div>
                 <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-slate-50/30">
-                    {filteredUsers.map(user => (
-                        <div key={user.id} className={`w-full group relative flex items-center gap-3 p-4 rounded-2xl border ${selectedUserId === user.id ? 'bg-white border-sky-400 shadow-lg' : checkedUserIds.has(user.id) ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-100 hover:border-slate-300'}`}>
-                            {userMetadata[user.id].isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
-                            <div className="flex items-center justify-center pl-1 z-20" onClick={e => e.stopPropagation()}><input type="checkbox" checked={checkedUserIds.has(user.id)} onChange={() => toggleUserCheck(user.id)} className="w-6 h-6 rounded border-2" /></div>
-                            <div className="flex-1 flex items-center gap-3 cursor-pointer z-10" onClick={() => handleUserSelect(user.id)}>
-                                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 ${selectedUserId === user.id ? 'bg-sky-600' : 'bg-slate-300'}`}><UserIcon className="w-5 h-5" /></div>
-                                <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-300 uppercase shrink-0">{userMetadata[user.id].lastDate ? new Date(userMetadata[user.id].lastDate).toLocaleDateString() : 'NO HISTORY'}</p></div></div>
+                    {filteredUsers.map(user => {
+                        const isJustImported = justImportedUserId === user.id;
+                        return (
+                            <div key={user.id} className={`w-full group relative flex items-center gap-3 p-4 rounded-2xl border ${selectedUserId === user.id ? 'bg-white border-sky-400 shadow-lg' : isJustImported ? 'bg-emerald-50 border-emerald-400 shadow-md animate-pulse' : checkedUserIds.has(user.id) ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-100 hover:border-slate-300'}`}>
+                                {userMetadata[user.id].isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
+                                {isJustImported && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-emerald-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">IMPORTED</span></div>}
+                                <div className="flex items-center justify-center pl-1 z-20" onClick={e => e.stopPropagation()}><input type="checkbox" checked={checkedUserIds.has(user.id)} onChange={() => toggleUserCheck(user.id)} className="w-6 h-6 rounded border-2" /></div>
+                                <div className="flex-1 flex items-center gap-3 cursor-pointer z-10" onClick={() => handleUserSelect(user.id)}>
+                                    <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 ${selectedUserId === user.id ? 'bg-sky-600' : isJustImported ? 'bg-emerald-500' : 'bg-slate-300'}`}><UserIcon className="w-5 h-5" /></div>
+                                    <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-400 uppercase shrink-0">{userMetadata[user.id].lastDate ? new Date(userMetadata[user.id].lastDate).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'NO HISTORY'}</p></div></div>
+                                </div>
+                                <button onClick={e => { e.stopPropagation(); handleDeleteUsers([user.id]); }} className="md:opacity-0 group-hover:opacity-100 z-30 p-2 text-rose-300 hover:text-rose-600 transition-all"><TrashIcon className="w-5 h-5" /></button>
                             </div>
-                            <button onClick={e => { e.stopPropagation(); handleDeleteUsers([user.id]); }} className="md:opacity-0 group-hover:opacity-100 z-30 p-2 text-rose-300 hover:text-rose-600 transition-all"><TrashIcon className="w-5 h-5" /></button>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
                 <div className="p-4 bg-white border-t space-y-2">
                     <button onClick={() => setIsDataModalOpen(true)} className="w-full flex items-center justify-center gap-3 px-4 py-3 text-xs font-black text-slate-600 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"><DatabaseIcon className="w-4 h-4" /> Data Manage</button>
@@ -627,9 +671,11 @@ const AdminView: React.FC = () => {
                                                     const history = analysisService.getAnalysisHistory(selectedUserId);
                                                     const latestTrajectory = history.find(h => h.type === 'trajectory');
                                                     const latestSkill = history.find(h => h.type === 'skillMatching');
+                                                    const latestFact = history.find(h => h.type === 'factSummary');
                                                     setAnalyses({
                                                         trajectory: latestTrajectory ? { status: 'success', data: latestTrajectory.data as any, error: null } : { status: 'idle', data: null, error: null },
                                                         skillMatching: latestSkill ? { status: 'success', data: latestSkill.data as any, error: null } : { status: 'idle', data: null, error: null },
+                                                        factSummary: latestFact ? { status: 'success', data: latestFact.data as any, error: null } : { status: 'idle', data: null, error: null },
                                                         hiddenPotential: { status: 'idle', data: null, error: null }
                                                     });
                                                 }
@@ -679,6 +725,22 @@ const AdminView: React.FC = () => {
                                                         </span>
                                                     )}
                                                 </button>
+                                                <button
+                                                    onClick={() => handleToggleOrRun('factSummary', false)}
+                                                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 truncate border border-transparent ${
+                                                        activeAnalysisTab === 'factSummary'
+                                                        ? 'bg-white text-slate-800 shadow-md border-slate-200/50'
+                                                        : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <span className={`text-sm shrink-0 ${activeAnalysisTab === 'factSummary' ? 'text-amber-500' : 'text-slate-400'}`}>📋</span>
+                                                    <span className="truncate">客観的事実サマリー</span>
+                                                    {historyCounts.factSummary > 0 && (
+                                                        <span className={`text-[8px] px-1.5 py-0.5 rounded-full font-black shrink-0 ${activeAnalysisTab === 'factSummary' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-slate-200 text-slate-500'}`}>
+                                                            {historyCounts.factSummary}
+                                                        </span>
+                                                    )}
+                                                </button>
                                             </div>
                                             
                                             {/* 再計算ボタン（最新会話での再リフレッシュ） */}
@@ -696,7 +758,7 @@ const AdminView: React.FC = () => {
                                             )}
                                         </div>
 
-                                        <AnalysisDisplay trajectoryState={analyses.trajectory} skillMatchingState={analyses.skillMatching} activeTab={activeAnalysisTab} />
+                                        <AnalysisDisplay trajectoryState={analyses.trajectory} skillMatchingState={analyses.skillMatching} factSummaryState={analyses.factSummary} activeTab={activeAnalysisTab} />
                                         
                                         {/* Mobile Analysis History Accordion */}
                                         {analysisHistoryList.length > 0 && (
@@ -764,7 +826,7 @@ const AdminView: React.FC = () => {
                 loadData();
             }} existingUserIds={users.map(u => u.id)} />
             <DevLogModal isOpen={isDevLogModalOpen} onClose={() => setIsDevLogModalOpen(false)} />
-            <DataManagementModal isOpen={isDataModalOpen} onClose={() => setIsDataModalOpen(false)} onOpenAddText={() => setIsAddTextModalOpen(true)} onDataRefresh={loadData} />
+            <DataManagementModal isOpen={isDataModalOpen} onClose={() => setIsDataModalOpen(false)} onOpenAddText={() => setIsAddTextModalOpen(true)} onDataRefresh={loadData} onImportSuccess={handleImportSuccess} />
             <SecuritySettingsModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} />
             
             {/* Usage Dashboard Modal */}
@@ -856,6 +918,21 @@ const AdminView: React.FC = () => {
 
             {selectedUserId && <ShareReportModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} userId={selectedUserId} conversations={selectedUserConversations} analysisCache={null} />}
             {selectedConvForDetail && <ConversationDetailModal conversation={selectedConvForDetail} onClose={() => setSelectedConvForDetail(null)} showHandoverNote={true} />}
+
+            {/* Toast Notification for Import Success */}
+            {importSuccessMessage && (
+                <div className="fixed bottom-6 right-6 z-[999] max-w-md bg-emerald-600 text-white p-5 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-emerald-500/30">
+                    <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-lg animate-bounce">✨</div>
+                    <div className="flex-1">
+                        <p className="text-sm font-black leading-snug">{importSuccessMessage}</p>
+                    </div>
+                    <button onClick={() => setImportSuccessMessage(null)} className="text-white/70 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+            )}
         </div>
     );
 };
