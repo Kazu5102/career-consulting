@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v6.68 - 2026-07-04 - 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化
+// api/gemini-proxy.ts - v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -421,7 +421,15 @@ async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiTy
 
     const cleansedHistory = chatHistory.filter(msg => {
         if (!msg.text) return false;
-        return !errorKeywords.some(keyword => msg.text.includes(keyword));
+        // エラーメッセージの除外
+        if (errorKeywords.some(keyword => msg.text.includes(keyword))) return false;
+        // 操作トリガー・終了文言の完全除外（これらは相談者自身の本音やファクトではない）
+        const text = msg.text.trim();
+        const isTrigger = text.includes('ここまでの話をまとめる') || 
+                          text.includes('まとめて') || 
+                          text === '終了' || 
+                          text === '完了';
+        return !isTrigger;
     });
 
     const totalUserChars = cleansedHistory

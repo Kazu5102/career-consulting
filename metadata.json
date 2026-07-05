@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.68",
-  "description": "Secure AI Architecture v6.68: 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化",
-  "version": "6.68",
+  "name": "Career Consulting_6.69",
+  "description": "Secure AI Architecture v6.69: 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外",
+  "version": "6.69",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.68 - 2026-07-04 - 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化
-export const APP_VERSION = "6.68";
+// v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
+export const APP_VERSION = "6.69";
 
 /**
  * AI Service Configuration

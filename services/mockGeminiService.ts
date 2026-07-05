@@ -1,8 +1,8 @@
-// services/mockGeminiService.ts - v6.68 - 2026-07-04 - 多重パースエンジン(案A)実装による他サイト・別形式HTMLの管理者インポート機能強靭化
+// services/mockGeminiService.ts - v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "6.68";
+export const VERSION = "6.69";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
@@ -16,7 +16,11 @@ const extractUserPhrases = (history: ChatMessage[]) => {
             !text.includes('ありがとう') && 
             !text.includes('はい') && 
             !text.includes('いいえ') &&
-            !text.startsWith('こんにちは')
+            !text.startsWith('こんにちは') &&
+            !text.includes('ここまでの話をまとめる') &&
+            !text.includes('まとめて') &&
+            !text.includes('終了') &&
+            !text.includes('完了')
         );
 
     const facts: string[] = [];      // 具体的な客観的状況・出来事
