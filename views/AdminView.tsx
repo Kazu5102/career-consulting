@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v6.64 - 2026-07-04 - 心の可視化レポートにおけるAIの余計な推測や一般論アドバイスを完全排除し、対話の事実（発言・エピソード）のみに立脚した「ファクト・リフレクション」分析プロトコルの実装
+// views/AdminView.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、完了トースト、および最終履歴日時への時分表記追加
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
@@ -48,6 +48,22 @@ const AdminView: React.FC = () => {
     const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
     const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
     const [checkedUserIds, setCheckedUserIds] = useState<Set<string>>(new Set());
+
+    const [justImportedUserId, setJustImportedUserId] = useState<string | null>(null);
+    const [importSuccessMessage, setImportSuccessMessage] = useState<string | null>(null);
+
+    const handleImportSuccess = (userId: string, nickname: string) => {
+        setImportSuccessMessage(`インポート完了：${nickname}さん（ID: ${userId}）のデータを統合し、自動選択しました。`);
+        handleUserSelect(userId);
+        setJustImportedUserId(userId);
+        
+        setTimeout(() => {
+            setJustImportedUserId(null);
+        }, 8000);
+        setTimeout(() => {
+            setImportSuccessMessage(null);
+        }, 5000);
+    };
 
     const loadData = useCallback(async () => {
         const u = await userService.getUsers();
@@ -511,17 +527,21 @@ const AdminView: React.FC = () => {
                     </div>
                 </div>
                 <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-slate-50/30">
-                    {filteredUsers.map(user => (
-                        <div key={user.id} className={`w-full group relative flex items-center gap-3 p-4 rounded-2xl border ${selectedUserId === user.id ? 'bg-white border-sky-400 shadow-lg' : checkedUserIds.has(user.id) ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-100 hover:border-slate-300'}`}>
-                            {userMetadata[user.id].isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
-                            <div className="flex items-center justify-center pl-1 z-20" onClick={e => e.stopPropagation()}><input type="checkbox" checked={checkedUserIds.has(user.id)} onChange={() => toggleUserCheck(user.id)} className="w-6 h-6 rounded border-2" /></div>
-                            <div className="flex-1 flex items-center gap-3 cursor-pointer z-10" onClick={() => handleUserSelect(user.id)}>
-                                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 ${selectedUserId === user.id ? 'bg-sky-600' : 'bg-slate-300'}`}><UserIcon className="w-5 h-5" /></div>
-                                <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-300 uppercase shrink-0">{userMetadata[user.id].lastDate ? new Date(userMetadata[user.id].lastDate).toLocaleDateString() : 'NO HISTORY'}</p></div></div>
+                    {filteredUsers.map(user => {
+                        const isJustImported = justImportedUserId === user.id;
+                        return (
+                            <div key={user.id} className={`w-full group relative flex items-center gap-3 p-4 rounded-2xl border ${selectedUserId === user.id ? 'bg-white border-sky-400 shadow-lg' : isJustImported ? 'bg-emerald-50 border-emerald-400 shadow-md animate-pulse' : checkedUserIds.has(user.id) ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-100 hover:border-slate-300'}`}>
+                                {userMetadata[user.id].isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
+                                {isJustImported && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-emerald-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">IMPORTED</span></div>}
+                                <div className="flex items-center justify-center pl-1 z-20" onClick={e => e.stopPropagation()}><input type="checkbox" checked={checkedUserIds.has(user.id)} onChange={() => toggleUserCheck(user.id)} className="w-6 h-6 rounded border-2" /></div>
+                                <div className="flex-1 flex items-center gap-3 cursor-pointer z-10" onClick={() => handleUserSelect(user.id)}>
+                                    <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 ${selectedUserId === user.id ? 'bg-sky-600' : isJustImported ? 'bg-emerald-500' : 'bg-slate-300'}`}><UserIcon className="w-5 h-5" /></div>
+                                    <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-400 uppercase shrink-0">{userMetadata[user.id].lastDate ? new Date(userMetadata[user.id].lastDate).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'NO HISTORY'}</p></div></div>
+                                </div>
+                                <button onClick={e => { e.stopPropagation(); handleDeleteUsers([user.id]); }} className="md:opacity-0 group-hover:opacity-100 z-30 p-2 text-rose-300 hover:text-rose-600 transition-all"><TrashIcon className="w-5 h-5" /></button>
                             </div>
-                            <button onClick={e => { e.stopPropagation(); handleDeleteUsers([user.id]); }} className="md:opacity-0 group-hover:opacity-100 z-30 p-2 text-rose-300 hover:text-rose-600 transition-all"><TrashIcon className="w-5 h-5" /></button>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
                 <div className="p-4 bg-white border-t space-y-2">
                     <button onClick={() => setIsDataModalOpen(true)} className="w-full flex items-center justify-center gap-3 px-4 py-3 text-xs font-black text-slate-600 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"><DatabaseIcon className="w-4 h-4" /> Data Manage</button>
@@ -806,7 +826,7 @@ const AdminView: React.FC = () => {
                 loadData();
             }} existingUserIds={users.map(u => u.id)} />
             <DevLogModal isOpen={isDevLogModalOpen} onClose={() => setIsDevLogModalOpen(false)} />
-            <DataManagementModal isOpen={isDataModalOpen} onClose={() => setIsDataModalOpen(false)} onOpenAddText={() => setIsAddTextModalOpen(true)} onDataRefresh={loadData} />
+            <DataManagementModal isOpen={isDataModalOpen} onClose={() => setIsDataModalOpen(false)} onOpenAddText={() => setIsAddTextModalOpen(true)} onDataRefresh={loadData} onImportSuccess={handleImportSuccess} />
             <SecuritySettingsModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} />
             
             {/* Usage Dashboard Modal */}
@@ -898,6 +918,21 @@ const AdminView: React.FC = () => {
 
             {selectedUserId && <ShareReportModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} userId={selectedUserId} conversations={selectedUserConversations} analysisCache={null} />}
             {selectedConvForDetail && <ConversationDetailModal conversation={selectedConvForDetail} onClose={() => setSelectedConvForDetail(null)} showHandoverNote={true} />}
+
+            {/* Toast Notification for Import Success */}
+            {importSuccessMessage && (
+                <div className="fixed bottom-6 right-6 z-[999] max-w-md bg-emerald-600 text-white p-5 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-emerald-500/30">
+                    <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-lg animate-bounce">✨</div>
+                    <div className="flex-1">
+                        <p className="text-sm font-black leading-snug">{importSuccessMessage}</p>
+                    </div>
+                    <button onClick={() => setImportSuccessMessage(null)} className="text-white/70 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,5 +1,5 @@
 
-// components/ImportSecurePackageModal.tsx - v6.68 - 2026-07-04 - 管理者画面からの異なるサイト、あるいはHTMLパッケージ形式からの取り込み時に発生するエラーを完全に排除する多重パースエンジン(案A)の実装
+// components/ImportSecurePackageModal.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、および完了トースト用成功コールバック(案B)の追加
 import React, { useState, useRef } from 'react';
 import DatabaseIcon from './icons/DatabaseIcon';
 import LockIcon from './icons/LockIcon';
@@ -12,9 +12,10 @@ interface ImportSecurePackageModalProps {
   isOpen: boolean;
   onClose: () => void;
   onDataRefresh: () => void;
+  onImportSuccess?: (userId: string, nickname: string) => void;
 }
 
-const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isOpen, onClose, onDataRefresh }) => {
+const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isOpen, onClose, onDataRefresh, onImportSuccess }) => {
   const [fileContent, setFileContent] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [password, setPassword] = useState('');
@@ -164,8 +165,10 @@ const ImportSecurePackageModal: React.FC<ImportSecurePackageModalProps> = ({ isO
 
         await conversationService.saveConversation(conversation);
         onDataRefresh();
+        if (onImportSuccess) {
+            onImportSuccess(meta.userId, userNickname);
+        }
         onClose();
-        alert("インポートが完了しました。データが完全に統合されました。");
     } catch (err: any) {
         setErrorMsg("インポートまたは復号に失敗しました。パスワードが間違っているか、ファイル形式が不適合です。");
         console.error(err);

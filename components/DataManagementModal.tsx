@@ -1,5 +1,5 @@
 
-// components/DataManagementModal.tsx - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// components/DataManagementModal.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、および完了トースト用成功コールバック(案B)の追加
 import React, { useRef, useState } from 'react';
 import { STORAGE_VERSION, UserInfo, StoredConversation, StoredData } from '../types';
 import * as userService from '../services/userService';
@@ -19,10 +19,11 @@ interface DataManagementModalProps {
   onClose: () => void;
   onOpenAddText: () => void;
   onDataRefresh: () => void;
+  onImportSuccess?: (userId: string, nickname: string) => void;
 }
 
-const DataManagementModal: React.FC<DataManagementModalProps> = ({ isOpen, onClose, onOpenAddText, onDataRefresh }) => {
-  const MODAL_VERSION = "6.59";
+const DataManagementModal: React.FC<DataManagementModalProps> = ({ isOpen, onClose, onOpenAddText, onDataRefresh, onImportSuccess }) => {
+  const MODAL_VERSION = "6.70";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -251,6 +252,13 @@ const DataManagementModal: React.FC<DataManagementModalProps> = ({ isOpen, onClo
         isOpen={isSecureImportOpen}
         onClose={() => setIsSecureImportOpen(false)}
         onDataRefresh={onDataRefresh}
+        onImportSuccess={(userId, nickname) => {
+            setIsSecureImportOpen(false);
+            onClose();
+            if (onImportSuccess) {
+                onImportSuccess(userId, nickname);
+            }
+        }}
       />
 
       {/* 全データ出力用パスワード設定モーダル */}

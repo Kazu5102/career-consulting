@@ -1,7 +1,7 @@
 
 // constants.ts
-// v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
-export const APP_VERSION = "6.69";
+// v6.70 - 2026-07-04 - 管理者インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、完了トースト、および最終履歴日時への時分表記追加
+export const APP_VERSION = "6.70";
 
 /**
  * AI Service Configuration

@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.69",
-  "description": "Secure AI Architecture v6.69: 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外",
-  "version": "6.69",
+  "name": "Career Consulting_6.70",
+  "description": "Secure AI Architecture v6.70: 管理者画面におけるインポート相談者の自動選択・点滅ハイライト・IMPORTEDバッジ・完了トースト、および最終履歴日時への時分表示追加",
+  "version": "6.70",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],
