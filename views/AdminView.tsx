@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v6.70 - 2026-07-04 - インポート完了時の相談者自動選択・点滅ハイライト、IMPORTEDバッジ、完了トースト、および最終履歴日時への時分表記追加
+// views/AdminView.tsx - v6.71 - 2026-07-05 - 管理者インポート直後の非同期データ未充足による白飛び(TypeError)を防止する安全なメタデータ初期値プロキシ(案A)実装
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
@@ -230,6 +230,10 @@ const AdminView: React.FC = () => {
         return meta;
     }, [users, conversations]);
 
+    const getSafeMetadata = useCallback((userId: string) => {
+        return userMetadata[userId] || { lastDate: '', status: 'none', isHighRisk: false, count: 0 };
+    }, [userMetadata]);
+
     const stats = useMemo(() => {
         const counts = { total: users.length, interrupted: 0, highRisk: 0, noHistory: 0 };
         Object.values(userMetadata).forEach((m) => {
@@ -245,7 +249,7 @@ const AdminView: React.FC = () => {
         let list = users.filter(u => u.nickname.toLowerCase().includes(searchQuery.toLowerCase()) || u.id.toLowerCase().includes(searchQuery.toLowerCase()));
         if (filterStatus !== 'all') {
             list = list.filter(u => {
-                const m = userMetadata[u.id];
+                const m = getSafeMetadata(u.id);
                 if (!m) return false;
                 if (filterStatus === 'interrupted') return m.status === 'interrupted';
                 if (filterStatus === 'completed') return m.status === 'completed';
@@ -255,11 +259,11 @@ const AdminView: React.FC = () => {
             });
         }
         return list.sort((a, b) => {
-            const dateA = new Date(userMetadata[a.id].lastDate).getTime() || 0;
-            const dateB = new Date(userMetadata[b.id].lastDate).getTime() || 0;
+            const dateA = new Date(getSafeMetadata(a.id).lastDate).getTime() || 0;
+            const dateB = new Date(getSafeMetadata(b.id).lastDate).getTime() || 0;
             return sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
         });
-    }, [users, searchQuery, filterStatus, sortOrder, userMetadata]);
+    }, [users, searchQuery, filterStatus, sortOrder, userMetadata, getSafeMetadata]);
 
     const selectedUserConversations = useMemo(() => {
         return conversations.filter(c => c.userId === selectedUserId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -531,12 +535,12 @@ const AdminView: React.FC = () => {
                         const isJustImported = justImportedUserId === user.id;
                         return (
                             <div key={user.id} className={`w-full group relative flex items-center gap-3 p-4 rounded-2xl border ${selectedUserId === user.id ? 'bg-white border-sky-400 shadow-lg' : isJustImported ? 'bg-emerald-50 border-emerald-400 shadow-md animate-pulse' : checkedUserIds.has(user.id) ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-100 hover:border-slate-300'}`}>
-                                {userMetadata[user.id].isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
+                                {getSafeMetadata(user.id).isHighRisk && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-rose-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">Critical</span></div>}
                                 {isJustImported && <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-0.5 bg-emerald-500 rounded-full z-10"><span className="w-1.5 h-1.5 rounded-full bg-white"></span><span className="text-[8px] font-black text-white uppercase">IMPORTED</span></div>}
                                 <div className="flex items-center justify-center pl-1 z-20" onClick={e => e.stopPropagation()}><input type="checkbox" checked={checkedUserIds.has(user.id)} onChange={() => toggleUserCheck(user.id)} className="w-6 h-6 rounded border-2" /></div>
                                 <div className="flex-1 flex items-center gap-3 cursor-pointer z-10" onClick={() => handleUserSelect(user.id)}>
                                     <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 ${selectedUserId === user.id ? 'bg-sky-600' : isJustImported ? 'bg-emerald-500' : 'bg-slate-300'}`}><UserIcon className="w-5 h-5" /></div>
-                                    <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-400 uppercase shrink-0">{userMetadata[user.id].lastDate ? new Date(userMetadata[user.id].lastDate).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'NO HISTORY'}</p></div></div>
+                                    <div className="text-left overflow-hidden flex-1"><p className="font-bold text-slate-800 truncate text-sm">{user.nickname}</p><div className="flex items-center gap-2"><p className="text-[9px] text-slate-400 font-mono truncate max-w-[60px]">{user.id}</p><p className="text-[8px] font-black text-slate-400 uppercase shrink-0">{getSafeMetadata(user.id).lastDate ? new Date(getSafeMetadata(user.id).lastDate).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'NO HISTORY'}</p></div></div>
                                 </div>
                                 <button onClick={e => { e.stopPropagation(); handleDeleteUsers([user.id]); }} className="md:opacity-0 group-hover:opacity-100 z-30 p-2 text-rose-300 hover:text-rose-600 transition-all"><TrashIcon className="w-5 h-5" /></button>
                             </div>

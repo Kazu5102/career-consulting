@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v6.69 - 2026-07-04 - 心の可視化レポートにおける終了操作用トリガー（ここまでの話をまとめる）の要約バッファ完全除外
+// api/gemini-proxy.ts - v6.72 - 2026-07-06 - ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」対応(案A)
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -23,6 +23,7 @@ interface UserProfile {
   complaint?: string;
   lifeRoles?: string[];
   typingFluency?: { mean: number; stdDev: number };
+  sessionCount?: number;
 }
 
 interface StoredConversation {
@@ -408,6 +409,12 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
 
 async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiType: AIType, aiName: string, profile: UserProfile }) {
     const { chatHistory, aiType, aiName, profile } = payload;
+    const sessionCount = profile?.sessionCount || 1;
+    let stageName = "Lv.1 キャリア探究の目覚め 🌱";
+    if (sessionCount === 2) stageName = "Lv.2 自己理解の深まり 🌟";
+    else if (sessionCount === 3) stageName = "Lv.3 価値観の結晶化 💎";
+    else if (sessionCount === 4) stageName = "Lv.4 未来への羅針盤 🧭";
+    else if (sessionCount >= 5) stageName = "Lv.5 自律的キャリアの開花 🚀";
     
     const errorKeywords = [
         "APIキーが設定されていません", 
@@ -502,6 +509,13 @@ ${toneInstruction}
 - 「4. 対話を通じて言葉にした『あなた自身の気づき』」の最後の1文は、AIからの具体的な行動アドバイスや今後のプランを提示しすぎてはいけません。
 - 代わりに、対話内容を踏まえた『すぐには答えが出ない、人生の本質的な問い（例：あなたが一番呼吸が軽くなる姿とは？）』を必ず 1 つ、独立した一文として出力し、ユーザーへの宿題（問い）として残して締めくくってください。
 
+【🚨セクション5（継続探究エンゲージメント）に関する極めて重要な構成指示ルール】
+- 新たに「5. 次回に向けた『心の成長クエスチョン』とあなたのキャリア探究ステージ」というセクションを末尾に設けてください。
+- このセクションでは、今回の対話を踏まえ、「次回セッションに向け、日常のなかでそっと観察してほしい心の揺らぎや一歩踏み出すための小さな問い（心の成長クエスチョン）」を1つ、相談者に温かく投げかけてください。
+- その下に、以下のフォーマットでキャリア探究レベルとセッションスタンプを、本人の継続的な探究プロセスへの称賛と共にビジュアル（絵文字バッジ）で出力してください。
+  * 【今回の探究ステージ】: ${stageName} (累計セッション: ${sessionCount}回完了)
+  * 【スタンプカード】: ${"🐾".repeat(Math.min(sessionCount, 5))}${"☆".repeat(Math.max(5 - sessionCount, 0))} (5回完了で特別なキャリア探究バッジ付与！)
+
 【記載 of 最重要方針】
 必ず、以下の出力フォーマットの構成のみに従い、プレーンな日本語のMarkdownとして簡潔に出力してください。装飾や追加のセクション、余計な前置き・後書きなどの文言は一切不要です。
 「user_summary」フィールドには、以下の構成から始まるテキストのみを格納してください。
@@ -522,6 +536,9 @@ ${toneInstruction}
 
 4. 対話を通じて言葉にした「あなた自身の気づき」
 (内容を記述。最後の1文は必ず『すぐには答えが出ない、本質的な問い』にすること。わんこ型はストーリー仕立て、人間型は論理的な文章)
+
+5. 次回に向けた「心の成長クエスチョン」とあなたのキャリア探究ステージ
+(内容を記述。心の成長クエスチョンを記述し、その下に上記の【今回の探究ステージ】と【スタンプカード】の2行を出力してください。わんこ型はストーリー仕立て、人間型は論理的な文章)
 
 【管理者・専門家向け詳細メモ(professional_summary)】
 - 「professional_summary」フィールドには、これまでの対話履歴を元に、次回の面談や次の支援ステップのための客観的・専門的な引き継ぎ情報を日本語で記述してください（500字程度）。キャリア構築理論（マーク・サビカスのナラティブ・アプローチ、レヴィンソンの理論など）に基づいた客観的かつ学術的・実践的な引き継ぎ指針・ラポール形成 of ポイントを含めてください。

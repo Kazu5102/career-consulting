@@ -1,5 +1,5 @@
 
-// views/UserView.tsx - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// views/UserView.tsx - v6.72 - 2026-07-06 - ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」対応(案A)
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatMessage, MessageAuthor, StoredConversation, AIType, UserProfile } from '../types';
 import { getStreamingChatResponse, generateSummary, generateSuggestions } from '../services/index';
@@ -81,7 +81,7 @@ const GREETINGS = {
 };
 
 const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
-  const VERSION = "6.58";
+  const VERSION = "6.72";
   const [isSummaryHighlighted, setIsSummaryHighlighted] = useState<boolean>(false);
   const [view, setView] = useState<UserViewMode>('loading');
   const [userConversations, setUserConversations] = useState<StoredConversation[]>([]);
@@ -695,12 +695,18 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
     setIsSummaryLoading(true);
     const performSummary = async () => {
         try {
-            const result = await generateSummary(messages, aiType, aiName, userProfile);
+            const result = await generateSummary(messages, aiType, aiName, {
+                ...userProfile,
+                sessionCount: userConversations.length + 1
+            });
             setSummary(result);
         } catch (e) {
             console.warn("API Error during summary generation, falling back to mock:", e);
             try {
-                setSummary(await directMockService.generateSummary(messages, aiType, aiName, userProfile));
+                setSummary(await directMockService.generateSummary(messages, aiType, aiName, {
+                    ...userProfile,
+                    sessionCount: userConversations.length + 1
+                }));
             } catch {
                 setSummary("申し訳ありません。通信環境の影響で要約を作成できませんでした。");
             }

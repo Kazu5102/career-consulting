@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.70",
-  "description": "Secure AI Architecture v6.70: 管理者画面におけるインポート相談者の自動選択・点滅ハイライト・IMPORTEDバッジ・完了トースト、および最終履歴日時への時分表示追加",
-  "version": "6.70",
+  "name": "Career Consulting_6.72",
+  "description": "Secure AI Architecture v6.72: ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」を融合した超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)実装",
+  "version": "6.72",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

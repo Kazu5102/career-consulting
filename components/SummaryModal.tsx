@@ -1,5 +1,5 @@
 
-// components/SummaryModal.tsx - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// components/SummaryModal.tsx - v6.72 - 2026-07-06 - ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」対応(案A)
 import React, { useState, useEffect, useMemo } from 'react';
 import { marked } from 'marked';
 import ClipboardIcon from './icons/ClipboardIcon';
@@ -72,7 +72,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({
   aiName,
   nickname
 }) => {
-  const VERSION = "6.59";
+  const VERSION = "6.72";
   // activeTab state removed to hide pro notes
   const [messageIndex, setMessageIndex] = useState(0);
   const [currentStep, setCurrentStep] = useState<ModalStep>('loading');
@@ -215,6 +215,9 @@ const SummaryModal: React.FC<SummaryModalProps> = ({
     
     // 4. 対話を通じて言葉にした「あなた自身の気づき」
     formatted = formatted.replace(/(?:^|\n)(?<!###\s+)(4\.\s*対話を通じて[^\n]*)/g, '\n### $1');
+    
+    // 5. 次回に向けた「心の成長クエスチョン」とあなたのキャリア探究ステージ
+    formatted = formatted.replace(/(?:^|\n)(?<!###\s+)(5\.\s*次回に向けた[^\n]*)/g, '\n### $1');
     
     return formatted;
   };

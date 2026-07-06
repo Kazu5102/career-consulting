@@ -1,5 +1,5 @@
 
-// types.ts - v6.60 - 2026-07-02 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// types.ts - v6.72 - 2026-07-06 - 継続的なキャリア探究ステージ＆スタンプの仕組み(案A)の追加に合わせたUserProfile構造の拡張
 import type React from 'react';
 
 export const STORAGE_VERSION = 2;
@@ -35,6 +35,7 @@ export interface UserProfile {
     mean: number;
     stdDev: number;
   };
+  sessionCount?: number;
 }
 
 export enum MessageAuthor {
