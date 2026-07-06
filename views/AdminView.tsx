@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v6.71 - 2026-07-05 - 管理者インポート直後の非同期データ未充足による白飛び(TypeError)を防止する安全なメタデータ初期値プロキシ(案A)実装
+// views/AdminView.tsx - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';

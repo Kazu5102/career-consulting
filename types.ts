@@ -1,5 +1,5 @@
 
-// types.ts - v6.72 - 2026-07-06 - 継続的なキャリア探究ステージ＆スタンプの仕組み(案A)の追加に合わせたUserProfile構造の拡張
+// types.ts - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
 import type React from 'react';
 
 export const STORAGE_VERSION = 2;

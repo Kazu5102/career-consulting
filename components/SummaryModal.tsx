@@ -1,5 +1,5 @@
 
-// components/SummaryModal.tsx - v6.72 - 2026-07-06 - ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」対応(案A)
+// components/SummaryModal.tsx - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
 import React, { useState, useEffect, useMemo } from 'react';
 import { marked } from 'marked';
 import ClipboardIcon from './icons/ClipboardIcon';
@@ -35,6 +35,7 @@ interface SummaryModalProps {
   userId: string;
   aiName: string;
   nickname?: string;
+  sessionCount?: number;
 }
 
 const REASSURANCE_MESSAGES = [
@@ -70,9 +71,10 @@ const SummaryModal: React.FC<SummaryModalProps> = ({
   messages,
   userId,
   aiName,
-  nickname
+  nickname,
+  sessionCount
 }) => {
-  const VERSION = "6.72";
+  const VERSION = "6.75";
   // activeTab state removed to hide pro notes
   const [messageIndex, setMessageIndex] = useState(0);
   const [currentStep, setCurrentStep] = useState<ModalStep>('loading');

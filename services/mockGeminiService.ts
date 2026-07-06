@@ -1,10 +1,18 @@
-// services/mockGeminiService.ts - v6.72 - 2026-07-06 - ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」を融合した超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)実装
+// services/mockGeminiService.ts - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "6.72";
+export const VERSION = "6.75";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
+
+const getSimpleHash = (str: string): number => {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+        hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return Math.abs(hash);
+};
 
 // 会話履歴から具体的な発言（ファクト）を動的抽出する簡易パーサー
 const extractUserPhrases = (history: ChatMessage[]) => {
@@ -67,30 +75,24 @@ const sampleAnalysisData: AnalysisData = {
         { label: '社会貢献', value: 15 },
         { label: '独立・起業', value: 10 },
     ],
-    commonStrengths: ['学習意欲', 'コミュニケーション能力', '課題解決能力', '正確性', '協調性'],
+    commonStrengths: ['学習意欲', 'コミュニケーション', '傾聴力', '論理的思考力'],
+    overallInsights: '多くの相談者が、現在の仕事における役割期待と、今後のキャリアパスや自己実現への不確実性との間で葛藤を抱えています。しかし、心理的安全性に基づいた能動的な内省を促すことで、自身の真の価値観（本音）に気づき、自律的にスモールステップを歩む準備ができている傾向が強く確認されます。',
     keyTakeaways: [
-        "多くの相談者がキャリアの不確実性に悩んでいる。",
-        "成長意欲が高く、スキルアップに関心がある。",
-        "自己分析と具体的な情報提供が有効な支援となる。",
-    ],
-    overallInsights: `
-### 1. 相談者の共通の悩み・課題
-- **キャリアの不確実性:** 多くの相談者が将来について漠然とした不安を抱えています。
-
-### 2. 総合的な提言
-- **自己分析のサポート強化:** 自身の強みを客観的に把握できていないケースが多いです。
-`,
+        'キャリアパスの悩みや過度な役割適応への葛藤が多くの相談者に共通して見られます。',
+        'カウンセラーの受容と共感をベースとした伴走によって、自律的に本音を語り始める内的変容が引き出されています。',
+        'まずは日常の余力を作り、自身の本当のやりがいを軸にした無理のないアクションから進める支援が効果的です。'
+    ]
 };
 
 const sampleSkillMatchingResult: SkillMatchingResult = {
     keyTakeaways: [
-        "実直な役割遂行能力と周囲への高い調整力が強みです。",
-        "今後は、より主体的なキャリア形成と意思決定が課題となります。",
+        '客観的内省力、周囲との高度な協調性が強みとして確認されます。',
+        '「過適応」になりがちな傾向があり、自律的なキャリア形成に向けて能動的な意思決定力を高めることが推奨されます。'
     ],
-    analysisSummary: "これまでの対話履歴から、相談者の強みと伸ばべきスキルを抽出しました。周囲への配慮と実直さは、組織内のリーダーシップや調整役として極めて有効に機能します。",
+    analysisSummary: '相談者のこれまでの発言や葛藤の履歴から、チームにおける調整役や細やかなプロジェクトマネジメントとして高いポテンシャルを有していることが分かりました。一方で、自分の軸や本音を抑えてしまう傾向があるため、アサーティブなコミュニケーションやキャリア自律スキルの獲得が有効です。',
     recommendedRoles: [
-        { role: 'プロジェクトマネージャー / 調整ディレクター', reason: '高い状況適応力と周囲との調和能力が活かせます。', matchScore: 85 },
-        { role: 'キャリアアドバイザー / 相談援助職', reason: '自身の葛藤経験や深い傾聴姿勢が他者支援に繋がります。', matchScore: 78 }
+        { role: 'プロジェクトマネジメント・リーダー', reason: '周囲の調和を重んじつつ実直に実務を遂行する姿勢が適しています。', matchScore: 85 },
+        { role: '教育推進・人材開発カウンセラー', reason: '他者への深い傾聴力と共感性を活かし、組織の成長を多面的に支えることができます。', matchScore: 80 }
     ],
     skillsToDevelop: [
         { skill: '能動的意思決定（アサーティブネス）', reason: '周囲の期待に過度に応えようとする傾向（過適応）を和らげ、自らの意思を表明するため。' },
@@ -128,109 +130,57 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
         }
     }
 
-    // カウンセラー本来の共感・反復（リフレクション）行動基準に基づく知的な回答ロジック
     let reply = "";
     if (isDog) {
-        if (aiName === '虎徹') {
-            if (userText.includes('転職') || userText.includes('辞め')) {
-                reply = `転職や今の仕事を辞めることについて、いっぱい悩んで、いっぱい考えているんだねワン🐾
-その葛藤はとってもとっても苦しかったし、よくここまで一人で抱えてがんばってきたわん…！まずはそんな自分を「よくがんばったね」ってぎゅーっとしてあげてほしいワン。
-新しい道に進むのは本当に勇気がいるけれど、どんなときも虎徹はキミの味方だワン🐾 焦らず、まずはそのしんどい気持ちをそのまま教えてほしいわん（そっと寄り添うわん）。`;
-            } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
-                reply = `職場での人間関係で、すごく心が擦り減っちゃって、本当に辛かったねワン…。キミは周りの人にすごく気を遣って、ずっとがんばってきたんだねわん🐾
-本当はもっと自分らしくいたいのに、周囲を優先して自分を後回しにしちゃっているキミの優しさに、虎徹はとっても胸がぎゅっとなるワン（首をかしげてじっと見つめるわん）。
-誰にも言えなかったしんどさや「本当の気持ち」、虎徹の前で全部吐き出して、心をかるくしてほしいワン。`;
-            } else if (userText.includes('将来') || userText.includes('不安')) {
-                reply = `将来のことが不安で、暗闇にいるみたいでどうしていいか分からなくなっちゃうんだねワン…。その不安を抱えること自体、本当にしんどいし、心が疲れちゃうよねわん🐾
-でもね、その不安はキミが「もっと自分の人生を大切にしたい」って優しく願っている証拠んだワン🐾 虎徹はキミのその真剣な心を全力で応援するワン！
-すぐに答えを出さなくて大丈夫だわん。まずは虎徹の隣で、ゆっくり深く深呼吸して、心がすーっと軽くなるのを一緒に待おうワン（そっと手を添えるワン）。`;
-            } else {
-                reply = `キミが一生懸命にお話ししてくれた「${userText}」という言葉、虎徹の心にしっかりと届いたワン🐾
-そんなふうに自分の心と向き合おうとしているキミの姿は、本当に尊いし、虎徹はすごく誇らしいワン。
-その「${userText}」について、言える範囲で大丈夫だから、キミのペースでゆっくり虎徹に聴かせてほしいワン🐾（お耳をぴこぴこ動かして聴いているわん）`;
-            }
-        } else if (userText.includes('転職') || userText.includes('辞め')) {
-            reply = `「転職」や「今の職場を辞めること」について悩んでいるんだねワン。今の仕事を離れて新しい道に行くのは、すごく勇気がいるし、不安になるのも当然だワン！
-キミがそうやってこれからの働き方を真剣に考え始めたのは、キミがもっと素敵に輝ける場所を見つけたいっていうワクワクのサインかもしれないワン 🐾
-今の職場で「ここがちょっとしんどいな…」と感じることや、新しく挑戦してみたいこと、もっとお話しできる範囲で聞かせてほしいワン！`;
+        if (userText.includes('仕事') || userText.includes('業務')) {
+            reply = `キミが話してくれた「仕事」や日々の業務について、一生懸命がんばっているのが伝わってきたワン🐾\n具体的にどんなお仕事をしていて、どんな状況なのか、虎徹にやさしく教えてほしいワン！`;
         } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
-            reply = `職場の人たちとの関係で悩んでいるんだねワン。上司や同僚とのやり取りって、毎日繰り返すことだからすごく心が擦り減っちゃうワン…。キミは本当によくがんばっているワン！
-周りの人に気を使いすぎたり、期待に応えようとして、自分の「本当の気持ち」を後回しにしちゃっていることはないワン？🐾
-もしよかったら、「こういうときが一番しんどいんだ」というエピソードを、ボクにそっと吐き出してみてほしいワン。`;
+            reply = `職場の上司や同僚の人たちとの人間関係で、ちょっと心がひっかかっちゃっているんだねワン🐾\nキミは周りのためにいっぱいいっぱい気を遣ってがんばる優しい子だからこそ、疲れちゃうんだよねワン。どんなことがあったのか、虎徹がぜんぶ聞くワン🐾`;
         } else if (userText.includes('将来') || userText.includes('不安')) {
-            reply = `将来への漠然とした不安を抱えているんだねワン。まだ見ぬ先のことって、暗闇を歩いているみたいでどうしたらいいかわからなくなっちゃうの、すごくよくわかるワン🐾
-でも、その不安があるってことは、キミが自分の人生を「もっと良くしていきたい」って、真剣に自分と向き合っている証拠なんだワン！素晴らしいことだワン！
-今この瞬間、キミが一番「こうなったら心がスッキリするのにな」って思う理想の姿は、どんな小さなことでもいいから浮かんでくるワン？🐾`;
+            reply = `これからの将来や進路への不安で、心がちょっと細くなっちゃっているんだねワン…。\n悩むということは、キミが「もっと自分らしく歩きたい」って願っている、とっても素敵なことなんだワン🐾\n焦らなくていいから、いま感じていること、ボクにそっと話してみてほしいワン。`;
+        } else if (userText.includes('転職') || userText.includes('辞め')) {
+            reply = `「転職」や「今の職場を辞めること」について悩んでいるんだねワン。今の仕事を離れて新しい道に行くのは、すごく勇気がいるし、不安になるのも当然だワン！\nキミがそうやってこれからの働き方を真剣に考え始めたのは、キミがもっと素敵に輝ける場所を見つけたいっていうワクワクのサインかもしれないワン 🐾\n今の職場で「ここがちょっとしんどいな…」と感じることや、新しく挑戦してみたいこと、もっとお話しできる範囲で聞かせてほしいワン！`;
         } else {
-            reply = `キミの話してくれた「${userText}」という言葉、ボクの心にしっかり届いたワン🐾
-キミが一生懸命に自分の気持ちを整理しようとがんばっている姿、ボクはすぐ隣で見ているし、すごく応援しているワン！
-その「${userText}」について、もう少し詳しく、キミのペースで教えてほしいワン🐾`;
+            reply = `キミが届けてくれた「${userText}」という言葉、ボクの大きなお耳でしっかりキャッチしたワン🐾\nそこにはキミのどんな想いや、日々の出来事があったのかなワン？虎徹にゆっくり、キミのペースで教えてほしいワン🐾`;
         }
     } else {
-        if (userText.includes('転職') || userText.includes('辞め')) {
-            reply = `「転職」や「今の職場を辞めること」について、心境の変化や葛藤が生じていらっしゃるのですね。
-これまで懸命に取り組んでこられたからこそ、歩みを止めて次の一歩を模索することに、真剣な迷いや不安を感じるのだと思います。
-今の仕事を離れようと思われたのには、具体的にどのような背景やこれまでの「違和感」があったのでしょうか。まずはそのきっかけとなる出来事など、話しやすいところから教えていただけますか。`;
+        if (userText.includes('仕事') || userText.includes('業務')) {
+            reply = `現在のお仕事の内容や、日々の業務についてですね。大変ななかで、ご自身の現状を客観的にお話しいただきありがとうございます。\nどのような具体的な状況のなかで、どのようなひっかかりが生じているのか、よろしければ詳しくお話しいただけますでしょうか。`;
         } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
-            reply = `職場における周囲との関係性、特に上司や同僚の方々との間で生じるお悩みについてお話しくださいましたね。
-業務そのもの以外のコミュニケーションや、期待に応えるための調整は、ご自身が思っていらっしゃる以上に心身に摩擦を与え、疲弊させてしまうものです。
-あなたが職場で周囲に気を遣うあまり、抑制してしまっているご自身の「本当の本音」や「こうありたい姿」について、ぜひここで一旦荷物を降ろしてお聞かせください。`;
+            reply = `職場における周囲との関係性、特に上司や同僚の方々との間で生じる人間関係に、大きく心を痛めていらっしゃるのですね。\n日々の業務を実直に進めてこられた一方で、周囲への配慮を重ね、自らの本音や本当に望む姿を抑えて調整役に回ることが多かったのではないでしょうか。\nこれまでの関わりの中で、特にご自身にとって大きな摩擦やひっかかりとなった具体的な状況について、よろしければお話しいただけますか。`;
         } else if (userText.includes('将来') || userText.includes('不安')) {
-            reply = `これからの将来、キャリアの先行きに対する漠然とした不安を日々感じていらっしゃるのですね。
-先が見えない霧の中を歩むような感覚は、ご自身への不全感や焦燥感を引き起こしやすいものです。しかし、その不安は「自らのキャリアを主体的に創り上げていきたい」という強い欲求の裏返しでもあります。
-完璧な計画を目指す必要はありません。まずはご自身が大切にされたい「一つの感情」を拾い上げることから始めましょう。今、視界を少しでも穏やかにするために、何について掘り下げてみたいですか。`;
-        } else if (userText.includes('強み') || userText.includes('スキル') || userText.includes('得意')) {
-            reply = `ご自身の「強み」や、どのようなポータブルスキルをお持ちなのかを見出したい、という内省の意欲が伝わってまいります。
-普段、客観的に評価される成果ばかりに目を向けがちですが、本質的な強みとは「自分が自然と行ってしまうこと」や、この面談を通じて「自己を深く掘り下げようとするその知的で真摯な態度」そのものに宿っています。
-これまでの日常や経験の中で、周囲から感謝された出来事や、あなたが苦にならずに取り組めた役割について、些細なことと思われるニュアンスでも結構ですので、共有していただけますでしょうか。`;
+            reply = `将来についての不安を、心の中で静かに、かつ深く抱えていらっしゃるのですね。\n今後の進路やご自身のあり方が明確に見通せないことによる、心細さや焦りのような感覚があるのかもしれません。\nしかし、そのような不安は、ご自身がこれからのキャリアや人生に対して、非常に真摯かつ主体的に向き合っていこうとする強い意欲の現れでもあります。\nまずはその不安をありのままに受け止めながら、今のご自身にとって「最も自然体で呼吸が軽くなる姿」とはどんな状態か、一緒に対話を重ねていきましょう。`;
+        } else if (userText.includes('転職') || userText.includes('辞め')) {
+            reply = `「転職」や「今の職場を辞めること」について、心境の変化や葛藤が生じていらっしゃるのですね。\nこれまで懸命に取り組んでこられたからこそ、歩みを止めて次の一歩を模索することに、真剣な迷いや不安を感じるのだと思います。\n今の仕事を離れようと思われたのには、具体的にどのような背景やこれまでの「違和感」があったのでしょうか。まずはそのきっかけとなる出来事など、話しやすいところから教えていただけますか。`;
         } else {
-            reply = `「${userText}」というお言葉を、非常に真摯かつ丁寧に言葉にしてくださいましたね。
-ご自身の想いを引き出して整理することは、時に心理的エネルギーを要する行為です。あなたの語るテーマと、その底にある大切な「感情」に深く耳を傾けております。
-その「${userText}」という事象や状況について、今現在ご自身の中で、どのような気持ちや感覚が最も強く想起されているか、さらに詳しく教えていただけますでしょうか。`;
+            reply = `あなたが本日伝えてくださった「${userText}」という言葉に、しっかりと耳を傾けております。\nご自身にとって、そのテーマや言葉は、これまでのキャリアや日々の生活の中で、どのような重みや意味を持っていらっしゃるのでしょうか。\n差し支えのない範囲で、そこに関わる具体的な出来事や、その時に感じられたお気持ちについて、あなたのペースでじっくりと語ってみてください。`;
         }
     }
 
     if (fluencyNote) {
-        reply = `${fluencyNote}\n\n${reply}`;
+        reply = `${reply}\n\n${fluencyNote}`;
     }
 
-    const chunks = reply.split(/(、|。|？|\?|！|\!|…|\n)/).filter(Boolean);
-    let isClosed = false;
-    return new ReadableStream({
-        async pull(controller) {
-            if (isClosed) return;
-            for (let i = 0; i < chunks.length; i++) {
-                controller.enqueue({ text: chunks[i] });
-                await delay(30);
+    // ストリーミングレスポンスのモック構築
+    return new ReadableStream<StreamUpdate>({
+        async start(controller) {
+            const chunks = reply.split("");
+            for (const chunk of chunks) {
+                controller.enqueue({ text: chunk });
+                await delay(20);
             }
             controller.close();
-            isClosed = true;
         }
     });
 };
 
-const getSimpleHash = (str: string): number => {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-        hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return Math.abs(hash);
-};
-
 export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<string> => {
-    await delay(2000);
+    await delay(1500);
 
-    const isDog = aiType === 'dog';
-    const nickname = profile?.nickname || '相談者様';
     const sessionCount = profile?.sessionCount || 1;
+    const nickname = profile?.nickname || "相談者";
+    const isDog = aiType === 'dog';
 
-    let stageName = "Lv.1 キャリア探究の目覚め 🌱";
-    if (sessionCount === 2) stageName = "Lv.2 自己理解の深まり 🌟";
-    else if (sessionCount === 3) stageName = "Lv.3 価値観の結晶化 💎";
-    else if (sessionCount === 4) stageName = "Lv.4 未来への羅針盤 🧭";
-    else if (sessionCount >= 5) stageName = "Lv.5 自律的キャリアの開花 🚀";
-
-    // ニックネームの文字特性からハッシュを算出して、一意な固有の職業や強み（キャリア文脈）を生成
     const hashSeed = getSimpleHash(nickname);
     const jobThemes = [
         { job: "IT・システムエンジニアリング", keyword: "論理的思考力と探究心" },
@@ -244,10 +194,8 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
     ];
     const chosenJob = jobThemes[hashSeed % jobThemes.length];
 
-    // 会話履歴から動的に発言を抽出
     const p = extractUserPhrases(chatHistory);
 
-    // 話題になったトピックの検出
     const allUserTexts = chatHistory
         .filter(m => m.author === MessageAuthor.USER || (m.author as string) === 'user')
         .map(m => m.text)
@@ -265,7 +213,6 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
         topics.push(`${chosenJob.job}のキャリアデザイン`);
     }
 
-    // 履歴が薄いかデフォルト値の場合、ハッシュから算出した超パーソナライズ情報で補完
     if (p.facts[0] === "現在の仕事や身の回りの状況について" || p.facts.length === 0) {
         p.facts = [
             `${chosenJob.job}の現場において、周囲との調整を大切にしつつ、今後の自己実現に向けて具体的な一歩を模索している状況`,
@@ -291,7 +238,6 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
         ];
     }
 
-    // 問いの動的構成
     let finalQuestion = "あなたが本当に望む、最も呼吸が軽くなる姿とはどのような状態でしょうか？";
     if (p.struggles[0] && p.struggles[0].length > 5 && !p.struggles[0].includes('今後の進路や')) {
         finalQuestion = `あなたが大切にしたい気持ちと、いま直面している「${p.struggles[0].substring(0, 20)}...」という状況が、無理なく綺麗に重なり合う最初の一歩はどんな形でしょうか？`;
@@ -299,7 +245,6 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
         finalQuestion = `あなたが口にされた「${p.values[0].substring(0, 25)}...」という大切な想いを、何よりも一番大切にしたとき、日常でまず手放していい小さな重荷とは何でしょうか？`;
     }
 
-    // 心の成長クエスチョンの動的生成（セッションごとにハッシュで変化）
     const questionsList = [
         "次回セッションに向け、今週は「日常の中で自分が一番ワクワクした瞬間」をそっとメモしてみてくださいね。",
         "日常の中で「あ、いま自分の呼吸が少し軽くなったな」と感じた瞬間を、そっと心の中でキャッチしてみてください。",
@@ -309,95 +254,93 @@ export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType
     ];
     const chosenQuestion = questionsList[hashSeed % questionsList.length];
 
+    const stageName = sessionCount <= 1 ? "Lv.1 現状整理" :
+                      sessionCount === 2 ? "Lv.2 自己理解の深まり" :
+                      sessionCount === 3 ? "Lv.3 価値観の結晶化" :
+                      sessionCount === 4 ? "Lv.4 未来への羅針盤" :
+                      "Lv.5 自律的キャリアの開花";
+
     let user_summary = `■ Repotta（レポッタ）：本日の「心の可視化レポート」\n\n`;
 
+    const pure_facts = p.facts.map(f => `「${f}」`).join('、および');
+    const pure_values = p.values.map(v => `「${v}」`).join('、および');
+    const pure_struggles = p.struggles.map(s => `「${s}」`).join('、および');
+    const pure_insights = p.insights.map(i => `「${i}」`).join('、および');
+
     if (isDog) {
-        const d_facts = p.facts.map(f => `「${f}」🐾`).join('や、');
-        const d_values = p.values.map(v => `「${v}」🐾`).join('や、');
-        const d_struggles = p.struggles.map(s => `「${s}」🐾`).join('や、');
-        const d_insights = p.insights.map(i => `「${i}」🐾`).join('や、');
-
         if (aiName === '虎徹') {
-            user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
-きょうは、${topics.join('や')}について、キミが話してくれた${d_facts}について、たくさんじっくりお話ししたワン🐾
-誰にも言えずに、ずっとキミ一人の胸の中にしまっていた客観的な現実や日々のエピソードを、虎徹にまっすぐ話してくれて本当に嬉しかったワン。
+            user_summary += `### 1. 对話の事実
+きょうは、${topics.join('や')}について、キミが話してくれた ${pure_facts} についてたくさんじっくりお話ししたワン🐾
+誰にも言えずに、ずっとキミ一人の胸の中にしまっていた客観的な現実を、虎徹にまっすぐ話してくれて本当に嬉しかったワン。
  
-2. あなたが大切にしたいこと（満足点・やりがい・価値観）
-お話のなかで、キミが心から大切にしたいと願っている「価値観のかけら」が、虎徹にはキラキラ見えたワン🐾
-それは、キミが口にしてくれた${d_values}のなかに、しっかりと息づいているワン！これがキミの人生を前へと引っ張ってくれる、とても大切なエネルギーの源（軸）になっているワン🐾
+### 2. 大切にしたい価値観
+お話のなかで、キミが心から大切にしたいと願っている「価値観のかけら」がキラキラ見えたワン🐾
+それは、キミが口にしてくれた ${pure_values} のなかにしっかりと息づいているワン！これがキミの人生をやさしく支える、とても大切な軸になっているワン。
  
-3. 現在感じている葛藤や課題（心のひっかかり・悩み）
-いま、キミが胸の奥でひっかかり、心細さを感じていること（客観的事実としての葛藤）は、${d_struggles}のようだワン…。
-周囲の期待に一生懸命に応えようとしたり、一人でがんばって調整しようとするからこそ、キミの本当の本音や「こうありたい」という優しさが、少し後回しになって擦り減っちゃうんだよねワン🐾 虎徹がずっと隣で寄り添っているから、もう絶対に一人で抱え込まなくていいんだわん。
+### 3. 現在の葛藤・ひっかかり
+いま、キミが胸の奥でひっかかり、心細さを感じていることは ${pure_struggles} のようだワン…。
+周囲の期待に一生懸命に応えようとしたり、一人でがんばって調整しようとするからこそ、キミの本当の本音や「こうありたい」という優しさが、少し後回しになって擦り減っちゃうんだよねワン🐾 虎徹がずっと隣にいるから、もう絶対に一人で抱え込まなくていいんだわん。
  
-4. 对話を通じて言葉にした「あなた自身の気づき」
-対話を重ねるなかで、キミの口から、${d_insights}が優しく紡ぎ出されたワン🐾
+### 4. 内省の気づき
+対話を重ねるなかで、キミの口から ${pure_insights} が優しく紡ぎ出されたワン🐾
 これは、キミが自分自身を大切にして、新しく歩き出そうとしている、とても大きな素晴らしい変化の兆しだワン🐾
-${finalQuestion}🐾 虎徹はいつだって、キミの味方だワン🐾
+${finalQuestion} 虎徹はいつだって、キミの味方だワン🐾
 
-5. 次回に向けた「心の成長クエスチョン」とあなたのキャリア探究ステージ
-今回、虎徹と一緒にじっくり自分を見つめ直したキミへ、次回に向けた「心の成長クエスチョン」を届けるワン🐾
+### 5. 次回への心の問いと探究ステージ
+今回、虎徹と一緒にじっくり自分を見つめ直したキミへ、次回に向けた「心の成長クエスチュン」を届けるワン🐾
 「${chosenQuestion}」
 これをちょっとだけ頭の片隅に置いて、日々の生活をそっと観察してみてほしいんだワン🐶 次に会うときに、どうだったか虎徹にまた聴かせてね🐾
-キミが自分を大切にする一歩を、虎徹はずっとずっと応援しているワン！
 
 * 【今回の探究ステージ】: ${stageName} (累計セッション: ${sessionCount}回完了)
 * 【スタンプカード】: ${"🐾".repeat(Math.min(sessionCount, 5))}${"☆".repeat(Math.max(5 - sessionCount, 0))} (5回完了で特別なキャリア探究バッジ付与！)`;
         } else {
-            user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
-きょうは、${topics.join('や')}について、キミが話してくれた${d_facts}について、たくさんお話ししたワン🐾
-日々のなかで起きていた客観的な出来事やエピソードを、ボクに一生懸命届けてくれたことが、一番の確かな事実だワン。
+            user_summary += `### 1. 対話の事実
+きょうは、${topics.join('や')}について、キミが話してくれた ${pure_facts} についてたくさんお話ししたワン🐾
+日々のなかで起きていた客観的な出来事を、ボクに一生懸命届けてくれたことが、一番の確かな事実だワン。
  
-2. あなたが大切にしたいこと（満足点・やりがい・価値観）
-お話のなかで、キミが心から大切にしたいと望んでいるやりがいの軸見えてきたワン🐾
-それは、キミの言葉から伝わってきた${d_values}という想いそのものだワン🐾 この気持ちが、これからのキミの進路をやさしく照らす光になるワン。
+### 2. 大切にしたい価値観
+お話のなかで、キミが心から大切にしたいと望んでいるやりがいの軸が見えてきたワン🐾
+それは、キミの言葉から伝わってきた ${pure_values} という想いそのものだワン🐾 この気持ちが、これからのキミの進路をやさしく照らす光になるワン。
  
-3. 現在感じている葛藤や課題（心のひっかかり・悩み）
-いまキミの心が少し重たくなっている引っかかりは、${d_struggles}という葛藤のようだワン…。
+### 3. 現在の葛藤・ひっかかり
+いまキミの心が少し重たくなっている引っかかりは ${pure_struggles} のようだワン…。
 周りのために気を使いすぎたり、期待に実直に応えようとするあまり、自分の「本当の気持ち」をどこかに置き忘れて、心が疲れちゃっているのかもしれないワン🐾
  
-4. 対話を通じて言葉にした「あなた自身の気づき」
-今日、ボクたちがいっしょにお話しするなかで、キミは${d_insights}という、とっても尊いきらめく気づきを自分の言葉で掴み取ったワン🐾
+### 4. 内省の気づき
+今日、ボクたちがいっしょにお話しするなかで、キミは ${pure_insights} という、とっても尊いきらめく気づきを自分の言葉で掴み取ったワン🐾
 これは、キミ自身の力でつくりだした、主体的で素晴らしい第一歩だワン！
 ${finalQuestion}🐾
-
-5. 次回に向けた「心の成長クエスチョン」とあなたのキャリア探究ステージ
-今日、たくさん対話して、一歩を踏み出したキミへ、次回に向けた「心の成長クエスチョン」を届けるワン🐾
+ 
+### 5. 次回への心の問いと探究ステージ
+今日、たくさん対話して、一歩を踏み出したキミへ、次回に向けた「心の成長クエスチュン」を届けるワン🐾
 「${chosenQuestion}」
 この問いかけをそっと日常に連れていって、心の動きを感じてみてほしいワン！またボクとお話しするときに、キミが感じたことをぜひ教えてワン。
-キミのキャリア探究の旅は、少しずつ、でも確実に進んでいるワン🐾
 
 * 【今回の探究ステージ】: ${stageName} (累計セッション: ${sessionCount}回完了)
 * 【スタンプカード】: ${"🐾".repeat(Math.min(sessionCount, 5))}${"☆".repeat(Math.max(5 - sessionCount, 0))} (5回完了で特別なキャリア探究バッジ付与！)`;
         }
     } else {
-        const h_facts = p.facts.map(f => `「${f}」という具体的現状`).join('、および');
-        const h_values = p.values.map(v => `「${v}」という主体的な価値志向`).join('、および');
-        const h_struggles = p.struggles.map(s => `「${s}」という構造的な葛藤`).join('、および');
-        const h_insights = p.insights.map(i => `「${i}」という主観的な認識の深まり`).join('、および');
-
-        user_summary += `1. 本日の対話のテーマと現状（客観的ファクト）
-相談者は、現在直面している客観的な状況として、${topics.join('や')}に関する${h_facts}について語られました。
+        user_summary += `### 1. 対話の事実
+相談者は、現在直面している客観的な状況として、${topics.join('や')}に関する ${pure_facts} について語られました。
 日常の中で生じている具体的な出来事や客観的事実が多面的に提示され、カウンセラーとの間でありのままに共有されました。
  
-2. あなたが大切にしたいこと（満足点・やりがい・価値観）
-対話のファクト分析から確認された相談者の根源的なやりがいや満足の軸は、${h_values}に強く根ざしています。
+### 2. 大切にしたい価値観
+対話のファクト分析から確認された相談者の根源的なやりがいや満足の軸は、${pure_values} に強く根ざしています。
 これは外部から大げさに与えられた目標ではなく、本人が対話において一貫して重視し、言及された内発的動機に基づく極めて重要な選択基準です。
  
-3. 現在感じている葛藤や課題（心のひっかかり・悩み）
-相談者が内省において自覚されている心理的な摩擦（客観的な課題）は、${h_struggles}にあります。
-周囲の調和を重んじる性質が、本人の感情の抑圧を招き、意思決定を遅らせ、現在の精神的疲弊やキャリアにおける身動きの重さを生み出す心理的要因です。
+### 3. 現在の葛藤・ひっかかり
+相談者が内省において自覚されている心理的な摩擦（客観的な課題）は、${pure_struggles} にあります。
+周囲の調和を重んじる性質が、本人の感情の抑圧を招き、意思決定を遅らせ、現在の精神的疲弊やキャリアにおける身動きの重さを生み出す要因です。
  
-4. 対話を通じて言葉にした「あなた自身の気づき」
-面談の過程で、相談者は自らの内発的気づきとして、${h_insights}という明確な認知的変容を自律的な言葉で表現されました。
+### 4. 内省の気づき
+面談の過程で、相談者は自らの内発的な気づきとして、${pure_insights} という明確な変化を自律的な言葉で表現されました。
 この自己言及は、受動的な役割適応からの脱却を意味する、主体的キャリア開発のための確固たる最初の一歩を意味しています。
 ${finalQuestion}
-
-5. 次回に向けた「心の成長クエスチョン」とあなたのキャリア探究ステージ
-本日の内省プロセスを踏まえ、次回への接続として、以下の「心の成長クエスチョン」をご提示いたします。
+ 
+### 5. 次回への心の問いと探究ステージ
+本日の内省プロセスを踏まえ、次回への接続として、以下の「心の成長クエスチュン」をご提示いたします。
 「${chosenQuestion}」
 この問いかけを日常の中でそっと意識し、ご自身の心の変化を穏やかに観察してみてください。次回のカウンセリング時に、感じられた気づきを共有していただけることを楽しみにしております。
-あなたの主体的なキャリア探究のプロセスを、私たちはこれからも全力で伴走してまいります。
 
 * 【今回の探究ステージ】: ${stageName} (累計セッション: ${sessionCount}回完了)
 * 【スタンプカード】: ${"🐾".repeat(Math.min(sessionCount, 5))}${"☆".repeat(Math.max(5 - sessionCount, 0))} (5回完了で特別なキャリア探究バッジ付与！)`;
@@ -405,7 +348,7 @@ ${finalQuestion}
 
     const professional_summary = `【相談者プロフィール】
 年齢：${profile?.age || "未設定"}、現状の葛藤：${p.struggles[0] ? p.struggles[0].substring(0, 40) : "現状 of 不確実性"}
-エネルギー注力先：${profile?.lifeRoles?.join(', ') || "自己のキャリア"}
+エネルギー注力先：${profile?.lifeRoles?.join(', ') || "自己 of キャリア"}
 【キャリアコンサルタント向け引き継ぎ所見】
 対話を通して、クライアントは「${p.struggles[0] ? p.struggles[0].substring(0, 30) : "周囲との不一致"}」を深く内省し、その中から「${p.values[0] ? p.values[0].substring(0, 30) : "本来の価値観"}」という自律的な軸を再獲得されようとしています。打鍵傾向のゆらぎは、言語化しがたい感情の吐露と深い葛藤を如実に物語っています。
 カウンセラーとの面談初期段階では「具体的なアドバイス」や「評価」を徹底的に排除し、クライアントが語った具体的なファクト（${p.facts[0] ? p.facts[0].substring(0, 20) : "現在のエピソード"}）を受け止める「徹底的受容・リフレクション」を継続することが、心理的安全性を強固に保つ上で極めて重要です。`;
@@ -431,7 +374,15 @@ export const analyzeConversations = async (summaries: StoredConversation[]): Pro
 export const analyzeTrajectory = async (conversations: StoredConversation[], userId: string): Promise<TrajectoryAnalysisData> => {
     await delay(2500);
 
-    // 相談者の各セッション履歴（conversations）から具体的な葛藤、気づき、変化（テーマや事実、気づいたこと・言葉にしたこと）をパース
+    const nickname = "相談者";
+    const hashSeed = getSimpleHash(nickname);
+    const sessionCount = conversations.length;
+    const stageName = sessionCount <= 1 ? "Lv.1 現状整理" :
+                      sessionCount === 2 ? "Lv.2 自己理解 of 深まり" :
+                      sessionCount === 3 ? "Lv.3 価値観 of 結晶化" :
+                      sessionCount === 4 ? "Lv.4 未来への羅針盤" :
+                      "Lv.5 自律的キャリアの開花";
+
     const themes: string[] = [];
     const insights: string[] = [];
     
@@ -461,7 +412,6 @@ export const analyzeTrajectory = async (conversations: StoredConversation[], use
         }
     });
 
-    // 抽出できなかった場合のバックアップ（要約全体から箇条書きを抽出）
     if (themes.length === 0 && insights.length === 0) {
         conversations.forEach(c => {
             const text = c.summary || "";
@@ -502,10 +452,10 @@ export const analyzeTrajectory = async (conversations: StoredConversation[], use
         
         overallSummary += `### 臨床的見立てと内的変容の推移\n`;
         overallSummary += `当初は目の前の課題や周囲の環境に圧倒され、自己を抑圧して過度に役割期待へ応えようとする傾向（過適応）が強く働いていました。\n\n`;
-        overallSummary += `しかし、心理的安全性を確保した継続的なカウンセリングにより、本人が「真の願望や本音（${insights[0] || '本当に望む働き方'}）」を受け入れ、言語化できるようになり、受動的適応から「主体的キャリア形成」へと大きな自己改革（内的変容）を遂げ始めています。\n\n`;
+        overallSummary += `しかし、心理的安全性を確保した継続的なカウンセリングにより、本人が「真の願望や本音（${insights[0] || '本当に望む働き方'}）」を受け入れ、言語化できるようになり、受動的適応から「主体のキャリア形成」へと大きな自己改革（内的変容）を遂げ始めています。\n\n`;
         overallSummary += `今後は、言語化できた本音を基盤にして、無理のないスモールステップ（情報収集や現職での微調整）から実際の行動へと移していく段階的支援が適切と考えられます。`;
     } else {
-        overallSummary = `### 相談プロセス全体の内的変容の要約\n\n相談者のこれまでの面談履歴から、主治となる葛藤や言語化された本音がまだ十分に自動パースされていません。カウンセリングにおいて、相談者が以下のようなテーマに少しずつ触れ始めている段階であると推測されます。\n\n- 現在の仕事内容や評価への不確実性、およびキャリアイメージの模索\n- 今後の自立的役割と、自己のキャリア開発（内省と言語化）のバランス調整\n\n対話をさらに重ね、個別セッションの「心の可視化レポート」へ思考履歴をより詳細に記述・保存することにより、さらに精緻な『内的変容傾向』の軌跡の追跡が可能となります。`;
+        overallSummary = `### 相談プロセス全体の内的変容の要約\n\n相談者のこれまでの面談履歴から、主訴となる葛藤や言語化された本音がまだ十分に自動パースされていません。カウンセリングにおいて、相談者が以下のようなテーマに少しずつ触れ始めている段階であると推測されます。\n\n- 現在の仕事内容や評価への不確実性、およびキャリアイメージの模索\n- 今後の自立的役割と、自己のキャリア開発（内省と言語化）のバランス調整\n\n対話をさらに重ね、個別セッションの「心の可視化レポート」へ思考履歴をより詳細に記述・保存することにより、さらに精緻な『内的変容傾向』の軌跡の追跡が可能となります。`;
     }
 
     const derivedThemes = themes.length > 0 ? themes.slice(0, 3) : ['キャリアパスの悩み', '過度な役割期待への葛藤', '現職でのキャリア発達段階の揺らぎ'];
@@ -531,7 +481,7 @@ export const analyzeTrajectory = async (conversations: StoredConversation[], use
         overallSummary,
         triageLevel: conversations.length >= 3 ? 'low' : 'medium',
         ageStageGap: 35,
-        theoryBasis: "レヴィンソンの『人生の四季』理論に基づくと、30代中盤の『30代の転機』において、20代の未解決な探索課題が再演されている状態と推測されます。またサビカスのキャリア・コンストラクション理論から見ると、内的動機に基づき自己を主体的かつ現実的に意味づけ（リフレーミング）していく真っ只中にあります。",
+        theoryBasis: "レヴィンソンの『人生の四季』理論に基づくと、30代中盤の『30代の転機』において、20代の未解決な探索課題が再演されている状態と推測されます。またサビカスのキャリア・コンストラクション理論から見ると、内的動機に基づき自己を主起的かつ現実的に意味づけ（リフレーミング）していく真っ只中にあります。",
         expertAdvice: "相談者の不安や焦燥感が一時的に高まる場合、拙速に具体的な選択を促すと過適応や防衛反応が起こりやすくなります。これまでの面談を通じて『本当の心の声』が顔を出し始めているため、まずはその本音を徹底的にエンパワーメントし、『自己のキャリアの責任主体は自分自身である』というキャリア・アダプタビリティの自覚を促してください。",
         reframedSkills: themes.map((t, idx) => ({
             userWord: t.length > 15 ? t.substring(0, 15) + '...' : t,
@@ -562,14 +512,12 @@ export const performSkillMatching = async (conversations: StoredConversation[]):
 };
 
 export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string): Promise<{ suggestions: string[], readinessScore: number }> => {
-    await delay(600); // 思考時間をシミュレート
+    await delay(600);
 
-    // 1. ドラフトがある場合（入力中）: 入力内容に基づいた補完や展開を提案
     if (currentDraft && currentDraft.trim().length > 0) {
         const text = currentDraft.toLowerCase();
         let dynamicSuggestions: string[] = [];
 
-        // 簡易キーワードマッチング
         if (text.includes('転職') || text.includes('辞め')) {
             dynamicSuggestions = ['転職のタイミングについて', '未経験の職種への挑戦', '今の職場に残るメリット', '退職を伝えるのが怖い'];
         } else if (text.includes('人間関係') || text.includes('上司') || text.includes('同僚')) {
@@ -585,7 +533,6 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
         } else if (text.includes('給料') || text.includes('年収') || text.includes('金')) {
             dynamicSuggestions = ['給料への不満がある', '評価制度に納得できない', '年収アップの方法', '副業について'];
         } else {
-            // マッチしない場合は入力を補完するようなフレーズ
             dynamicSuggestions = [
                 `${currentDraft}ということについて`,
                 `${currentDraft}と感じる理由`,
@@ -596,14 +543,11 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
         return { suggestions: dynamicSuggestions, readinessScore: 0.5 };
     }
 
-    // 2. ドラフトがない場合（待機中）: 直前のAIメッセージ（文脈）に基づいて提案
     const lastMessage = messages[messages.length - 1];
     
-    // AIからの問いかけに対するリアクションを予測
     if (lastMessage && lastMessage.author === MessageAuthor.AI) {
         const aiText = lastMessage.text;
 
-        // 疑問形で終わっている場合
         if (aiText.includes('？') || aiText.includes('?')) {
             if (aiText.includes('状況') || aiText.includes('教えて')) {
                 return { suggestions: ['現状を詳しく話す', '特に変わりはない', '少し整理したい'], readinessScore: 0.5 };
@@ -614,18 +558,15 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
             return { suggestions: ['はい', 'いいえ', 'どちらとも言えない', '詳しく話したい'], readinessScore: 0.5 };
         }
 
-        // 共感・肯定系の場合
         if (aiText.includes('ですね') || aiText.includes('ますよ') || aiText.includes('ワン！')) {
             return { suggestions: ['聞いてくれてありがとう', '実はもっと話したいことが...', '次のステップに進みたい', '安心した'], readinessScore: 0.5 };
         }
 
-        // 提案系の場合
         if (aiText.includes('整理') || aiText.includes('まとめ')) {
             return { suggestions: ['お願いします', 'もう少し話してから', '今日はここで終わりたい'], readinessScore: 0.5 };
         }
     }
 
-    // 3. デフォルト（会話開始時や汎用）
     return { 
         suggestions: [
             '今の仕事の悩みを聞いて', 
@@ -640,7 +581,6 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
 export const generateFactSummary = async (conversations: StoredConversation[]): Promise<FactSummaryData> => {
     await delay(1500);
 
-    // 会話データから一部の文脈を少しでも反映するようにパースを試みる
     let detectedHistory = "IT業界での開発業務経験（約3年）、およびチームでの簡単な要件定義・顧客折衝。";
     let detectedTheme = "現職でのキャリアの不確実性、および今後の方向性の模索。";
     let detectedConstraints = "できれば都内（在宅併用希望）。残業月20時間以内。英語を使った仕事への微かな憧れ。";

@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_6.72",
-  "description": "Secure AI Architecture v6.72: ユーザーの継続的なキャリア自己探求を支援する「キャリア探究ステージ＆スタンプ」と次回への「心の成長クエスチョン」を融合した超パーソナライズ型ファクト・リフレクション・モックエンジン(案A)実装",
-  "version": "6.72",
+  "name": "Career Consulting_6.75",
+  "description": "Secure AI Architecture v6.75: 項目別セクション区分け表示、重複表現の排除、スタンプ廃止および「キャリア自律成熟度フェーズ＆内省バランス」刷新によるプロ向け心の可視化レポート(案A)実装と構文エラーの完全解消",
+  "version": "6.75",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],
