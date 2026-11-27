@@ -1,8 +1,8 @@
-// services/mockGeminiService.ts - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
+// services/mockGeminiService.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "6.75";
+export const VERSION = "7.11";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
@@ -108,52 +108,306 @@ export const checkServerStatus = async (): Promise<{ status: string }> => {
     return { status: "ok" };
 };
 
+// 選択肢の一元管理マスター（提示文言と選択受容文言の完全一致を保証する Single Source of Truth）
+const TOPIC_CHOICE_MASTER = {
+    aptitude: [
+        {
+            num: 1,
+            symbol: '①',
+            shortLabel: 'やっていて心地よいこと',
+            detailLabel: 'やっていて心地よいこと（過去に時間を忘れて楽しめた作業・没頭体験）',
+            keywords: ['心地よい', '体験', '没頭', '楽しかった', '作業', '夢中'],
+            dogFollowUp: 'これまでのご経験の中で、時間を忘れて没頭できた作業や「これをしている時間は心地よかったな」と思える出来事はどんなものがあったかなワン？',
+            humanFollowUp: 'これまでのご経験の中で、時間を忘れて集中できた作業や、理由もなく心地よく取り組めたことには具体的にどのような場面がありましたか？'
+        },
+        {
+            num: 2,
+            symbol: '②',
+            shortLabel: '周囲から評価されたこと',
+            detailLabel: '周囲から評価されたこと（人から感謝された・褒められたこと）',
+            keywords: ['評価', '褒められた', '感謝', '得意', 'ありがとう'],
+            dogFollowUp: '周りから「助かったよ」「手際が良いね」と感謝されたり評価された経験で、印象に残っている場面を教えてほしいワン！',
+            humanFollowUp: '周りの方から「助かった」「さすがだね」と感謝された経験や、他者から評価・褒められた場面について、具体的にどのような作業や役割の時でしたか？'
+        },
+        {
+            num: 3,
+            symbol: '③',
+            shortLabel: '価値を感じること',
+            detailLabel: '価値を感じること（大切にしたい軸や、やってみたいこと）',
+            keywords: ['価値', '大切', 'やってみたい', '興味', '挑戦', 'やりがい'],
+            dogFollowUp: '「これは自分にとって大事だな」「こんな世界やテーマに関わってみたいな」と心が動く瞬間はどんな時かなワン？',
+            humanFollowUp: 'ご自身の中で「これは大切にしたい」「取り組む意義や価値を感じる」と思える瞬間や、関心をお持ちの分野にはどのようなものがございますか？'
+        }
+    ],
+    strengths: [
+        {
+            num: 1,
+            symbol: '1️⃣',
+            shortLabel: '人から「得意だね」「ありがとう」と言われたこと',
+            detailLabel: '人から「得意だね」「ありがとう」と言われたこと',
+            keywords: ['褒められた', '感謝', 'ありがとう', '得意'],
+            dogFollowUp: '職場や学校、普段の生活の中で「助かったよ」「手際が良いね」と周りから感謝されたり褒められたりした経験で、印象に残っているものはどんな場面かなワン？一言教えてほしいワン！',
+            humanFollowUp: 'これまでの職場や生活の中で、周りの方から「助かった」「さすがだね」と感謝された経験や、褒められた場面について、具体的にどのような作業や役割の時でしたか？'
+        },
+        {
+            num: 2,
+            symbol: '2️⃣',
+            shortLabel: '苦にならずに自然とできちゃう作業',
+            detailLabel: '苦にならずに自然とできちゃう作業',
+            keywords: ['自然', '苦にならず', '作業'],
+            dogFollowUp: '自分にとっては当たり前すぎて特別だと思っていない作業でも、周りからは「すごいね」「早いね」と言われるような出来事はどんなことがあるかなワン？',
+            humanFollowUp: 'ご自身にとっては普通・当たり前の感覚でこなせていても、周囲から「手際が良いね」「苦にならないの？」と驚かれたような作業や経験には、どんな場面がございますか？'
+        },
+        {
+            num: 3,
+            symbol: '3️⃣',
+            shortLabel: 'やっていて楽しい・充実感がある時間',
+            detailLabel: 'やっていて楽しい・充実感がある時間',
+            keywords: ['楽しい', '充実感', '時間'],
+            dogFollowUp: '時間を忘れて没頭できたり、やっていて心がワクワクする瞬間や作業について、思いつくものを教えてほしいワン！',
+            humanFollowUp: 'これまでのご経験の中で、時間を忘れて集中できた作業や、理由もなく充実感を得られたことには具体的にどのような場面がありましたか？'
+        }
+    ],
+    howToStart: [
+        {
+            num: 1,
+            symbol: '1️⃣',
+            shortLabel: 'これまでの体験（夢中になれたこと・楽しかった作業）',
+            detailLabel: 'これまでの体験（夢中になれたことや楽しかった作業）',
+            keywords: ['体験', '夢中', '楽しかった', '没頭'],
+            dogFollowUp: '時間を忘れて夢中になれたり、楽しく取り組めた作業について、思いつく場面を一つ教えてほしいワン！',
+            humanFollowUp: '過去に時間を忘れて夢中になれたことや、楽しく取り組めた作業について、具体的な場面をお聞かせいただけますでしょうか？'
+        },
+        {
+            num: 2,
+            symbol: '2️⃣',
+            shortLabel: '周りからの評価（感謝されたこと・得意と言われたこと）',
+            detailLabel: '周りからの評価（感謝されたことや得意と言われたこと）',
+            keywords: ['評価', '感謝', '得意', '褒められた'],
+            dogFollowUp: '人から「ありがとう」「得意だね」と言われた出来事で、印象に残っている場面はあるかなワン？',
+            humanFollowUp: '周囲の方から感謝されたり、「得意ですね」と評価されたりした具体的なエピソードはございますか？'
+        },
+        {
+            num: 3,
+            symbol: '3️⃣',
+            shortLabel: '苦手なこと（負担に感じる作業や避けたい環境）',
+            detailLabel: '苦手なこと（負担に感じる作業や避けたい環境）',
+            keywords: ['苦手', '負担', '避けたい', 'しんどい'],
+            dogFollowUp: '「これはちょっとしんどいな」「できれば避けたいな」と感じた作業や環境について、率直に教えてほしいワン！',
+            humanFollowUp: '逆に「これだけは負担が大きい」「避けたい」と感じる作業や職場の環境について、差し支えない範囲でお聞かせいただけますか？'
+        }
+    ]
+} as const;
+
 export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<ReadableStream<StreamUpdate> | null> => {
     await delay(1200);
 
     const isDog = aiType === 'dog';
     const lastUserMessage = [...messages].reverse().find(m => m.author === MessageAuthor.USER);
     const userText = lastUserMessage?.text || "";
+    const trimmedUser = userText.trim();
     
-    // 特許準拠：打鍵リズムによる心理的コンテキストの抽出・動的反映
+    // 直前のAI応答テキストを取得（重複発言のチェック用）
+    const previousAiMessages = messages.filter(m => m.author === MessageAuthor.AI).map(m => m.text);
+    const lastAiText = previousAiMessages[previousAiMessages.length - 1] || "";
+    
+    // 【選択肢待ちコンテキストの厳密判定（マスター文言ベース）】
+    const isAptitudePrompt = lastAiText.includes(TOPIC_CHOICE_MASTER.aptitude[0].shortLabel) && lastAiText.includes(TOPIC_CHOICE_MASTER.aptitude[1].shortLabel);
+    const isStrengthsPrompt = lastAiText.includes('得意だね') && lastAiText.includes('自然とできちゃう');
+    const isHowToStartPrompt = lastAiText.includes('これまでの体験') && lastAiText.includes('周りからの評価');
+    const isAlreadyAcceptedChoice = lastAiText.includes('選んでくれてありがとう') || lastAiText.includes('」についてですね');
+
+    const isAskingForChoice = !isAlreadyAcceptedChoice && (
+        isAptitudePrompt ||
+        isStrengthsPrompt ||
+        isHowToStartPrompt ||
+        (lastAiText.includes('①') && lastAiText.includes('②')) ||
+        (lastAiText.includes('1️⃣') && lastAiText.includes('2️⃣')) ||
+        (lastAiText.includes('1.') && lastAiText.includes('2.')) ||
+        lastAiText.includes('3つのうち') ||
+        lastAiText.includes('どれか一つについて') ||
+        lastAiText.includes('テーマからお話ししてみませんか')
+    );
+
+    // 【具体エピソード深掘り後のステージ遷移判定（ループ防止）】
+    const isAlreadyExploredScene = lastAiText.includes('具体的にどのような瞬間や工程') || lastAiText.includes('一番ワクワクしたり心が満たされるかな');
+
+    // 【直前AIが具体例・エピソードを深掘り質問しているフェーズの検知】
+    const isDeepeningFollowUp = !isAskingForChoice && !isAlreadyExploredScene && (
+        lastAiText.includes('没頭できた作業') ||
+        lastAiText.includes('どんなものがあったかな') ||
+        lastAiText.includes('どんな場面') ||
+        lastAiText.includes('どんなことがあるかな') ||
+        lastAiText.includes('印象に残っている') ||
+        lastAiText.includes('理由やきっかけ') ||
+        lastAiText.includes('どんな作業や役割') ||
+        lastAiText.includes('具体的にどのような')
+    );
+
+    // 特許準拠：打鍵ゆらぎ等による心理的コンテキストの内部反映（厳格な介入ガード）
+    // ・選択肢番号のタップ（①、1等）や20文字未満の短文には絶対に発動させない
+    // ・相談者が葛藤を口にしていない段階での「葛藤が重なり合っている」等の決めつけ表現は絶対に出さない
     let fluencyNote = "";
-    if (profile?.typingFluency) {
+    const isEligibleForFluencyNote = !isAskingForChoice && trimmedUser.length >= 20 && !/^[1-5①-⑤1️⃣2️⃣3️⃣]$/.test(trimmedUser);
+
+    if (isEligibleForFluencyNote && profile?.typingFluency) {
         const { mean, stdDev } = profile.typingFluency;
-        if (mean > 600) {
-            fluencyNote = isDog 
-                ? "キミがいろいろと考えながら、ゆっくり一生懸命、この言葉を紡いでくれたことがすごく伝わってくるわん🐾 だから、ボクもキミのそのスピードに寄り添って、ゆっくりお話を聞くワン。" 
-                : "一言一言、とてもゆっくりと時間をかけて言葉を紡いでくださいましたね。それだけ心の中で、言葉になりきらない大切な想いや迷いと丁寧に向き合っていらっしゃるのだとお察しいたします。";
-        } else if (stdDev > 200) {
-            fluencyNote = isDog 
-                ? "なんだかキミのキーボードのリズムに、いろんな感情や葛藤がギュッと詰まっている気がしたワン🐾 焦らなくて大丈夫だワン。キミの隣で同じ気持ちでいるワン！" 
-                : "打鍵の間隔に大きな動きや不規則さが見受けられますね。内面で強いお気持ちや、相反する葛藤が激しく渦巻いていらっしゃるのではないでしょうか。どう思われても大丈夫ですので、そのまま吐き出してくださいね。";
+        if (mean > 750) {
+            fluencyNote = isDog
+                ? "じっくりと考えながら、言葉を届けてくれてありがとうワン🐾 ボクもキミのペースに合わせて、ゆっくりお話を聞くからね。"
+                : "お言葉を選びながら丁寧にお伝えくださり、ありがとうございます。急がずご自身のペースでお話しくださいね。";
+        } else if (stdDev > 280) {
+            fluencyNote = isDog
+                ? "思いつくままの言葉で大丈夫だワン🐾 まとまっていなくても、ボクがしっかり受け止めるからね。"
+                : "まとまった文章にならなくても全く問題ございませんので、そのままのお気持ちをお聴かせくださいね。";
         }
     }
 
+    const partnerName = aiName || (isDog ? 'ボク' : '私');
     let reply = "";
-    if (isDog) {
-        if (userText.includes('仕事') || userText.includes('業務')) {
-            reply = `キミが話してくれた「仕事」や日々の業務について、一生懸命がんばっているのが伝わってきたワン🐾\n具体的にどんなお仕事をしていて、どんな状況なのか、虎徹にやさしく教えてほしいワン！`;
-        } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
-            reply = `職場の上司や同僚の人たちとの人間関係で、ちょっと心がひっかかっちゃっているんだねワン🐾\nキミは周りのためにいっぱいいっぱい気を遣ってがんばる優しい子だからこそ、疲れちゃうんだよねワン。どんなことがあったのか、虎徹がぜんぶ聞くワン🐾`;
-        } else if (userText.includes('将来') || userText.includes('不安')) {
-            reply = `これからの将来や進路への不安で、心がちょっと細くなっちゃっているんだねワン…。\n悩むということは、キミが「もっと自分らしく歩きたい」って願っている、とっても素敵なことなんだワン🐾\n焦らなくていいから、いま感じていること、ボクにそっと話してみてほしいワン。`;
-        } else if (userText.includes('転職') || userText.includes('辞め')) {
-            reply = `「転職」や「今の職場を辞めること」について悩んでいるんだねワン。今の仕事を離れて新しい道に行くのは、すごく勇気がいるし、不安になるのも当然だワン！\nキミがそうやってこれからの働き方を真剣に考え始めたのは、キミがもっと素敵に輝ける場所を見つけたいっていうワクワクのサインかもしれないワン 🐾\n今の職場で「ここがちょっとしんどいな…」と感じることや、新しく挑戦してみたいこと、もっとお話しできる範囲で聞かせてほしいワン！`;
+
+    // 【1. 直前で選択肢（①〜③ / 1〜3）を提示していた場合のユーザー応答判断（マスター完全一致）】
+    if (isAskingForChoice) {
+        const isNum1 = trimmedUser === '1' || trimmedUser === '1番' || trimmedUser === '①' || trimmedUser === '1️⃣' || trimmedUser.startsWith('1') || trimmedUser.startsWith('①');
+        const isNum2 = trimmedUser === '2' || trimmedUser === '2番' || trimmedUser === '②' || trimmedUser === '2️⃣' || trimmedUser.startsWith('2') || trimmedUser.startsWith('②');
+        const isNum3 = trimmedUser === '3' || trimmedUser === '3番' || trimmedUser === '③' || trimmedUser === '3️⃣' || trimmedUser.startsWith('3') || trimmedUser.startsWith('③');
+
+        const isNothing = trimmedUser.includes('おもいつきません') || trimmedUser.includes('思いつかない') || trimmedUser.includes('わからない') || trimmedUser.includes('全然') || trimmedUser.includes('何も') || trimmedUser.includes('特に') || trimmedUser.includes('特になし') || trimmedUser.includes('ありません');
+        const isRepeatAsking = trimmedUser.includes('適性') || trimmedUser.includes('向いている') || trimmedUser.includes('知りた');
+
+        const activeChoiceSet = isStrengthsPrompt
+            ? TOPIC_CHOICE_MASTER.strengths
+            : isHowToStartPrompt
+                ? TOPIC_CHOICE_MASTER.howToStart
+                : TOPIC_CHOICE_MASTER.aptitude;
+
+        const matchedChoice =
+            (isNum1 ? activeChoiceSet[0] : undefined) ||
+            (isNum2 ? activeChoiceSet[1] : undefined) ||
+            (isNum3 ? activeChoiceSet[2] : undefined) ||
+            activeChoiceSet.find(item => item.keywords.some(kw => trimmedUser.includes(kw)));
+
+        if (matchedChoice) {
+            const displayLabel = isDog
+                ? `${matchedChoice.symbol} ${matchedChoice.detailLabel}`
+                : `${isStrengthsPrompt || isHowToStartPrompt ? `${matchedChoice.num}.` : matchedChoice.symbol} ${matchedChoice.detailLabel}`;
+
+            reply = isDog
+                ? `「${displayLabel}」を選んでくれてありがとうワン🐾\n${matchedChoice.dogFollowUp}`
+                : `「${displayLabel}」についてですね。\n${matchedChoice.humanFollowUp}`;
+        } else if (isNothing) {
+            reply = isDog
+                ? `思い浮かばなくても全然大丈夫だワン🐾 特別な体験や大きな実績を探そうとしなくていいからね！\nハードルをぐっと下げて、**「普段のお仕事や生活で一番時間がかかっている作業」**だけでも教えてもらえるかなワン🐾？`
+                : `今すぐ具体例を思い浮かべることが難しくても、全く問題ありませんよ。特別な体験を探す必要はございません。\nまずはハードルを下げて、**「普段のお仕事や日常で一番時間を割いている作業」**など、身近な一言からお聞かせいただけますでしょうか。`;
+        } else if (isRepeatAsking) {
+            reply = isDog
+                ? `自分の適性をしっかり知りたいんだねワン🐾\nさっきボクが投げかけた3つのうち、一番答えやすそうなものの番号（1、2、3）だけでもいいので、一言教えてもらえるかなワン🐾？`
+                : `ご自身の適性を知りたいというお気持ち、しっかり受け止めております。\n先ほど提示いたしました3つのアプローチのうち、一番答えやすいものの番号（1・2・3）のみで構いませんので、一言教えていただけますでしょうか。`;
         } else {
-            reply = `キミが届けてくれた「${userText}」という言葉、ボクの大きなお耳でしっかりキャッチしたワン🐾\nそこにはキミのどんな想いや、日々の出来事があったのかなワン？虎徹にゆっくり、キミのペースで教えてほしいワン🐾`;
+            reply = isDog
+                ? `言葉を届けてくれてありがとうワン🐾\n今のキミの気持ちや、1〜3の中で一番気になったテーマを一つだけでも${partnerName}に教えてくれたら嬉しいワン！`
+                : `お気持ちをお聞かせいただきありがとうございます。\n先ほど挙げた1〜3のアプローチのうち、最も身近に感じるテーマから一言教えていただけますでしょうか。`;
         }
-    } else {
-        if (userText.includes('仕事') || userText.includes('業務')) {
-            reply = `現在のお仕事の内容や、日々の業務についてですね。大変ななかで、ご自身の現状を客観的にお話しいただきありがとうございます。\nどのような具体的な状況のなかで、どのようなひっかかりが生じているのか、よろしければ詳しくお話しいただけますでしょうか。`;
-        } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
-            reply = `職場における周囲との関係性、特に上司や同僚の方々との間で生じる人間関係に、大きく心を痛めていらっしゃるのですね。\n日々の業務を実直に進めてこられた一方で、周囲への配慮を重ね、自らの本音や本当に望む姿を抑えて調整役に回ることが多かったのではないでしょうか。\nこれまでの関わりの中で、特にご自身にとって大きな摩擦やひっかかりとなった具体的な状況について、よろしければお話しいただけますか。`;
-        } else if (userText.includes('将来') || userText.includes('不安')) {
-            reply = `将来についての不安を、心の中で静かに、かつ深く抱えていらっしゃるのですね。\n今後の進路やご自身のあり方が明確に見通せないことによる、心細さや焦りのような感覚があるのかもしれません。\nしかし、そのような不安は、ご自身がこれからのキャリアや人生に対して、非常に真摯かつ主体的に向き合っていこうとする強い意欲の現れでもあります。\nまずはその不安をありのままに受け止めながら、今のご自身にとって「最も自然体で呼吸が軽くなる姿」とはどんな状態か、一緒に対話を重ねていきましょう。`;
-        } else if (userText.includes('転職') || userText.includes('辞め')) {
-            reply = `「転職」や「今の職場を辞めること」について、心境の変化や葛藤が生じていらっしゃるのですね。\nこれまで懸命に取り組んでこられたからこそ、歩みを止めて次の一歩を模索することに、真剣な迷いや不安を感じるのだと思います。\n今の仕事を離れようと思われたのには、具体的にどのような背景やこれまでの「違和感」があったのでしょうか。まずはそのきっかけとなる出来事など、話しやすいところから教えていただけますか。`;
+    }
+    // 【2A. 具体場面を深掘り済みの次の段階：価値観・活かせる環境の言語化】
+    else if (isAlreadyExploredScene && trimmedUser.length > 0) {
+        const cleanScene = trimmedUser.replace(/(です|ます|かな|かも)$/, '').trim() || trimmedUser;
+        if (isDog) {
+            reply = `「${cleanScene}」という瞬間に一番やりがいや心地よさを感じるんだねワン🐾！\nすごく素敵な感覚が言葉になってきたワン。\nちなみに、これまでの仕事や普段の役割の中で、「これと似たような心地よさ・集中感があった場面」や、逆に「こういう環境だとやりづらいな」と感じることはあるかなワン？`;
         } else {
-            reply = `あなたが本日伝えてくださった「${userText}」という言葉に、しっかりと耳を傾けております。\nご自身にとって、そのテーマや言葉は、これまでのキャリアや日々の生活の中で、どのような重みや意味を持っていらっしゃるのでしょうか。\n差し支えのない範囲で、そこに関わる具体的な出来事や、その時に感じられたお気持ちについて、あなたのペースでじっくりと語ってみてください。`;
+            reply = `「${cleanScene}」という瞬間に、深い充実感や手応えを感じられるのですね。\nご自身の「集中スイッチが入る条件」がとても鮮明に見えてまいりました。\nでは、そのような感覚はお仕事や日常の役割の中でどのような場面と重なりそうですか？あるいは逆に、「こういう制約や環境だと力を発揮しづらい」と感じる条件はございますでしょうか？`;
+        }
+    }
+    // 【2B. 直前AIが具体例・エピソードを深掘り質問しているフェーズでの具体的回答の受容】
+    else if (isDeepeningFollowUp && trimmedUser.length > 0) {
+        let cleanedTopic = trimmedUser
+            .replace(/ということについて$/, '')
+            .replace(/ということ$/, '')
+            .replace(/について$/, '')
+            .replace(/に関して$/, '')
+            .replace(/です$/, '')
+            .replace(/かな$/, '')
+            .trim();
+
+        if (cleanedTopic.endsWith('を作って') || cleanedTopic.endsWith('作って')) {
+            cleanedTopic = cleanedTopic.replace(/作って$/, '作ること');
+        } else if (cleanedTopic.endsWith('をして') || cleanedTopic.endsWith('して')) {
+            cleanedTopic = cleanedTopic.replace(/して$/, 'すること');
+        }
+
+        if (!cleanedTopic) cleanedTopic = trimmedUser;
+
+        if (isDog) {
+            reply = `「${cleanedTopic}」について教えてくれてありがとうワン🐾！\n時間を忘れて夢中になれることや、楽しく取り組める時間があるって、とても大切な手がかりだワン。\n${cleanedTopic}をしている時は、具体的にどんな瞬間や作業が一番ワクワクしたり心が満たされるかなワン🐾？`;
+        } else {
+            reply = `「${cleanedTopic}」についてお話しいただき、ありがとうございます。\n時間を忘れて何かに集中できるご経験は、ご自身の適性を探る上で非常に大切な手がかりになりますね。\n${cleanedTopic}に取り組まれている時、具体的にどのような瞬間や工程に最も充実感や楽しさを感じられますでしょうか？`;
+        }
+    }
+    // 【3. 通常のキーワード・テーマ別対話分岐（マスター文言をそのまま引用生成）】
+    else {
+        const aptitudeMenu = TOPIC_CHOICE_MASTER.aptitude.map(c => `「${c.symbol}${c.shortLabel}」`).join('');
+        const strengthsMenuLines = TOPIC_CHOICE_MASTER.strengths.map(c => `${c.symbol} **${c.shortLabel}**`).join('\n');
+        const howToStartLines = TOPIC_CHOICE_MASTER.howToStart.map(c => `${c.symbol} **${c.shortLabel}**`).join('\n');
+
+        if (isDog) {
+            if (userText.includes('何をすれば') || userText.includes('サポート') || userText.includes('どのように') || userText.includes('どうすればいい')) {
+                reply = `適性を一緒に見つけていくために、まずは次の3つのうち、答えやすそうなものを1つ選んで${partnerName}に教えてほしいワン🐾\n\n${howToStartLines}\n\nどれか思い浮かぶものはあるかなワン？番号や短い言葉で教えてくれたら、${partnerName}が深掘りをお手伝いするワン！`;
+            } else if (userText.includes('強み') || userText.includes('得意') || userText.includes('長所')) {
+                reply = `自分の「強み」や「得意なこと」を知りたいというお気持ち、とても素敵だねワン🐾\n自分では当たり前だと思っていることの中に、実は大きな強みが隠れていることがよくあるんだワン！\nまずは次の3つのうち、思い浮かびやすいものを1つ教えてほしいワン！\n${strengthsMenuLines}\nどれか1つ、思いつくものはあるかなワン？`;
+            } else if (userText.includes('適性') || userText.includes('向いている')) {
+                reply = `自分の適性や「どんなことが向いているのかな」って考えるの、すごく大切で大きな問いだねワン🐾\n自分一人では気づきにくい強みや得意なことも、${partnerName}とお話ししながら見つけていけるワン！\nさっそく、**${aptitudeMenu}**のどれか一つについて、思いつくままにお話ししてみないかなワン🐾？`;
+            } else if (userText.includes('考え方') || userText.includes('どう考えれば')) {
+                reply = `「どう考えていいか分からない」っていう時は、無理に整理しようとしなくて大丈夫だワン🐾\nまずは今の気持ちや気になっているキーワードを一つだけ教えてくれるかなワン？${partnerName}が質問を投げかけながら、ひとつずつ紐解いていくワン！`;
+            } else if (userText.includes('そこすら') || userText.includes('全く') || userText.includes('全然')) {
+                reply = `うんうん、どこから手をつけていいか見当もつかないくらい迷っちゃうこともあるワン🐾\n大丈夫だワン！質問に答えるだけで進められるからね。まずは**「今のお仕事が好きか・モヤモヤしているか」**、一言だけ教えてほしいワン！`;
+            } else if (userText.includes('仕事') || userText.includes('業務')) {
+                reply = `お仕事や日々の業務について話してくれてありがとうワン🐾\n今の仕事で「一番エネルギーを使っている作業」や「特にストレスを感じる場面」はどんな時かなワン？${partnerName}にやさしく教えてほしいワン！`;
+            } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
+                reply = `職場の上司や同僚の人たちとの人間関係で、心が疲れちゃっているんだねワン🐾\n具体的に「どんな言動に負担を感じたか」や「誰との関係が一番気になっているか」、話せる範囲で教えてくれるかなワン🐾？`;
+            } else if (userText.includes('将来') || userText.includes('不安')) {
+                reply = `これからの将来や進路への不安を感じているんだねワン…。\n未来を変える第一歩として、**「1年後にどんな毎日を送っていたいか（休日の過ごし方や気持ちのゆとり）」**を想像してみないかなワン🐾？`;
+            } else if (userText.length <= 15) {
+                reply = `言葉を届けてくれてありがとうワン🐾\nここから話を進めるために、**「今一番変えたいと思っていること（仕事・人間関係・働き方など）」**を教えてもらえると嬉しいワン！`;
+            } else {
+                reply = `キミが胸のうちを話してくれてすごく嬉しいワン🐾\nその出来事の中で、**「一番心が動いた（辛かった／楽しかった）瞬間」**はいつだったかなワン？${partnerName}に教えてほしいワン🐾`;
+            }
+        } else {
+            // 人間アバター（BAN、シオリ等）の文脈分岐（マスター文言と完全同期）
+            if (userText.includes('何をすれば') || userText.includes('サポート') || userText.includes('どのように') || userText.includes('どうすればいい')) {
+                reply = `ご自身の適性を整理し、次の一歩を見出すために、まずは以下の3つのアプローチから1つを選んでお話ししてみませんか？\n\n${howToStartLines}\n\nどれかピンとくるものはございますか？番号や一言でも構いませんので、教えていただけますとスムーズに整理を進められます。`;
+            } else if (userText.includes('強み') || userText.includes('得意') || userText.includes('長所')) {
+                reply = `ご自身の「強み」や「長所」を浮き彫りにしていきたいのですね。\nご自身では当たり前だと感じている行動の中にこそ、周囲には真似できない素晴らしい強みが潜んでいることが多くあります。\nまずは次の3つのアプローチから1つを選んで教えていただけますでしょうか。\n${strengthsMenuLines}`;
+            } else if (userText.includes('適性') || userText.includes('向いている')) {
+                reply = `ご自身の適性や向いている分野について見つめ直そうとされているのですね。\n適性を発見するためには、**${aptitudeMenu}**の探求が効果的です。まずはこの3つのうち、思い浮かびやすいテーマからお話ししてみませんか？`;
+            } else if (userText.includes('考え方') || userText.includes('どう考えれば')) {
+                reply = `「どのように考えを進めればよいか」という思考の切り口でお悩みですね。\n正解を探そうとせず、まずは**「今、一番モヤモヤしている具体的な出来事や単語」**を1つだけ挙げてみてください。私から質問を重ねながら、一緒に紐解いてまいります。`;
+            } else if (userText.includes('そこすら') || userText.includes('全く') || userText.includes('全然') || userText.includes('わからない')) {
+                reply = `何から話し始めてよいか分からないほど、迷いが深いのですね。\nまとまった言葉にする必要はありません。まずは**「今のお仕事や状況に点数をつけるとしたら10点満点中何点か」**、直感で教えていただけますか？そこから対話を開始しましょう。`;
+            } else if (userText.includes('仕事') || userText.includes('業務')) {
+                reply = `現在のお仕事や業務内容についてですね。\n現状を整理するために、**「日々の中で一番時間を使っている作業」**と**「一番負担を感じる場面」**について、詳しくお聞かせいただけますでしょうか。`;
+            } else if (userText.includes('人間関係') || userText.includes('上司') || userText.includes('同僚')) {
+                reply = `職場における周囲との関係性に心を痛めていらっしゃるのですね。\nどのような関わりや出来事が、特にあなたにとって負担やストレスとなっているのか、具体的なエピソードをお聞かせいただけますか。`;
+            } else if (userText.includes('将来') || userText.includes('不安')) {
+                reply = `将来についての不安を抱えていらっしゃるのですね。\n見通しを立てる第一歩として、**「理想とする働き方や生活のリズム」**について、思い描くイメージを教えていただけますでしょうか。`;
+            } else {
+                reply = `お話ししてくださりありがとうございます。\nここからご一緒に整理を進めるため、差し支えなければ**「今回最も相談したいテーマ（適性・転職・人間関係など）」**を一言教えていただけますでしょうか。`;
+            }
+        }
+    }
+
+    // 【Duplicate Response Interceptor: 直前発言との重複物理遮断フィルター】
+    const isDuplicate = previousAiMessages.some(prevText => {
+        if (!prevText) return false;
+        const cleanPrev = prevText.replace(/\n/g, '').slice(0, 50);
+        const cleanReply = reply.replace(/\n/g, '').slice(0, 50);
+        return cleanPrev === cleanReply;
+    });
+
+    if (isDuplicate) {
+        if (isDog) {
+            reply = `受け止めてくれてありがとうワン🐾\n先ほどと少し角度を変えて質問してみるね！\nキミが「これなら少し話せそうだな」と思えるテーマ（仕事で面白かったこと・人間関係・やってみたいこと等）を、思いつく言葉で教えてほしいワン🐾`;
+        } else {
+            reply = `受け止めてくださりありがとうございます。\n少し視点を変えて整理を進めましょう。\n今一番お気持ちの中で占める割合が大きい「気になっている出来事」や「深掘りしたいキーワード」を1つだけ挙げていただけますでしょうか。`;
         }
     }
 
@@ -511,70 +765,330 @@ export const performSkillMatching = async (conversations: StoredConversation[]):
     return sampleSkillMatchingResult;
 };
 
-export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string): Promise<{ suggestions: string[], readinessScore: number }> => {
-    await delay(600);
+export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
+    if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+    }
+    await delay(500);
+    if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+    }
+
+    // 直近のAIメッセージを抽出
+    const lastAiMsg = [...messages].reverse().find(m => m.author === MessageAuthor.AI || (m.author as string) === 'model');
+    const lastAiText = lastAiMsg ? lastAiMsg.text : '';
+    const userMsgCount = messages.filter(m => m.author === MessageAuthor.USER || (m.author as string) === 'user').length;
+    const calcReadiness = Math.min(0.2 + (userMsgCount * 0.08), 0.85);
 
     if (currentDraft && currentDraft.trim().length > 0) {
-        const text = currentDraft.toLowerCase();
+        const rawDraft = currentDraft.trim();
+        // 助詞や末尾の不要語をトリムしてコアキーワードを抽出
+        const cleanDraft = rawDraft
+            .replace(/(について|に関して|ということ|の件|とは|です|ます)$/g, '')
+            .trim() || rawDraft;
+        const text = rawDraft.toLowerCase();
+
+        // AIの質問文脈の判定
+        const isImmersionQuestion = /没頭|集中|楽しい|楽しく|夢中|時間|時間を忘れて|取り組めた|場面|過去に楽しかった|作業|体験|心地よい|心地よ|充実感|瞬間|工程/i.test(lastAiText);
+        const isStrengthQuestion = /強み|得意|褒められた|感謝|頼りに|発揮|向いている|適性/i.test(lastAiText);
+        const isBurdenQuestion = /苦手|疲れた|負担|しんどい|ストレス|避けたい|嫌だった|合わない/i.test(lastAiText);
+        const isFutureQuestion = /将来|今後|どうしていきたい|キャリアプラン|目指す|希望|目標/i.test(lastAiText);
+        const isIssueQuestion = /悩み|モヤモヤ|不安|課題|課題意識|引っかかり|迷い/i.test(lastAiText);
+
         let dynamicSuggestions: string[] = [];
 
-        if (text.includes('転職') || text.includes('辞め')) {
-            dynamicSuggestions = ['転職のタイミングについて', '未経験の職種への挑戦', '今の職場に残るメリット', '退職を伝えるのが怖い'];
-        } else if (text.includes('人間関係') || text.includes('上司') || text.includes('同僚')) {
-            dynamicSuggestions = ['上司との距離感について', '伝え方を工夫したい', '環境を変えるべきか', 'ストレス発散の方法'];
-        } else if (text.includes('将来') || text.includes('不安') || text.includes('未来')) {
-            dynamicSuggestions = ['5年後のイメージがない', 'このままでいいのか不安', 'キャリアプランの作り方', 'まずは短期的な目標から'];
-        } else if (text.includes('強み') || text.includes('スキル') || text.includes('得意')) {
-            dynamicSuggestions = ['自分の強みが見つからない', 'ポータブルスキルの棚卸し', '客観的な評価が知りたい', '資格取得は必要？'];
-        } else if (text.includes('疲れ') || text.includes('辛い') || text.includes('しんどい')) {
-            dynamicSuggestions = ['少し休みたい気持ちがある', '誰かに聞いてほしかった', 'リフレッシュの方法', '仕事量の調整について'];
-        } else if (text.includes('余計') || text.includes('無駄')) {
-            dynamicSuggestions = ['余計な仕事が多すぎる', '無駄な会議を減らしたい', '効率的に働きたい', '断り方を知りたい'];
-        } else if (text.includes('給料') || text.includes('年収') || text.includes('金')) {
-            dynamicSuggestions = ['給料への不満がある', '評価制度に納得できない', '年収アップの方法', '副業について'];
-        } else {
+        // ① ホビー・模型・工作・手作業・ものづくり・料理系（ガンプラ、プラモ、料理、DIY等）
+        if (/ガンプラ|プラモ|模型|工作|手芸|diy|ものづくり|作成|制作|料理|イラスト|絵|裁縫|組み立て/i.test(text)) {
+            const isCooking = /料理|自炊|クッキング|レシピ/i.test(text);
+            if (isImmersionQuestion) {
+                dynamicSuggestions = isCooking ? [
+                    `${cleanDraft}で、食材を切ったり味付けを工夫している時`,
+                    `${cleanDraft}で、段取りよく効率的に仕上げていく工程`,
+                    `${cleanDraft}で、できた料理を美味しく食べてもらえた瞬間`,
+                    `${cleanDraft}のように、自分の手で形にして味わう楽しさ`
+                ] : [
+                    `${cleanDraft}で、パーツを一つひとつ組み立てている時`,
+                    `${cleanDraft}で、細かい塗装やヤスリがけに没頭している時`,
+                    `${cleanDraft}で、設計図通りに完成して形になった瞬間`,
+                    `${cleanDraft}のように、一人で静かに集中できる時間`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = isCooking ? [
+                    `${cleanDraft}のように、段取りや手際よく進める計画性`,
+                    `${cleanDraft}のように、細かな味付けや火加減にこだわる探究心`,
+                    `${cleanDraft}のように、食べる人の喜ぶ顔を想像する気配り`,
+                    `${cleanDraft}のように、あり合わせの素材で工夫する柔軟性`
+                ] : [
+                    `${cleanDraft}のように、細部まで妥協しない丁寧さ`,
+                    `${cleanDraft}のように、時間を忘れて没頭できる集中力`,
+                    `${cleanDraft}のように、完成図をイメージして形にする構成力`,
+                    `${cleanDraft}のように、納得いくまで試行錯誤を繰り返す探究心`
+                ];
+            } else if (isIssueQuestion || isBurdenQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}のような没頭できる時間が仕事で取れていない`,
+                    `${cleanDraft}のように熱中できる業務が見つからない`,
+                    `${cleanDraft}でのこだわりを仕事にどう活かせるか迷う`,
+                    `${cleanDraft}のような作業が好きだがキャリアに繋がるか不安`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}で無心になれる具体的な瞬間`,
+                    `${cleanDraft}の作業工程で特に好きな部分`,
+                    `${cleanDraft}のような没頭感を仕事でも感じたい`,
+                    `${cleanDraft}で得られる達成感ややりがい`
+                ];
+            }
+        }
+        // ② プログラミング・IT・技術・Web開発系
+        else if (/プログラミング|コード|開発|アプリ|システム|web|it|エンジニア|実装|css|javascript|python/i.test(text)) {
+            if (isImmersionQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}で、コードを書いてロジックが意図通り動いた瞬間`,
+                    `${cleanDraft}で、エラーの原因を突き止めて解決できた爽快感`,
+                    `${cleanDraft}で、新しい技術や仕組みを試行錯誤して試すこと`,
+                    `${cleanDraft}のように、時間を忘れて画面に向かい集中できる時間`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}のように、論理的に物事を組み立てて解決する思考力`,
+                    `${cleanDraft}のように、課題の原因を粘り強く突き止める調査力`,
+                    `${cleanDraft}のように、新しい技術や知識を独学で学ぶキャッチアップ力`,
+                    `${cleanDraft}のように、効率的な仕組みや自動化を考える工夫`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}でロジックが綺麗に決まった瞬間`,
+                    `${cleanDraft}の試行錯誤が楽しいと感じる理由`,
+                    `${cleanDraft}のスキルを今後どう伸ばすべきか`,
+                    `${cleanDraft}の経験を活かせるキャリアの選択肢`
+                ];
+            }
+        }
+        // ③ 事務・Excel・データ・数値・整理系
+        else if (/エクセル|excel|データ|入力|集計|事務|書類|整理|数値|スプレッドシート|管理/i.test(text)) {
+            if (isImmersionQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}で、煩雑なデータや数字が綺麗に整理されて整う爽快感`,
+                    `${cleanDraft}で、ショートカットや関数で作業を効率化すること`,
+                    `${cleanDraft}で、手順を決めて淡々と処理を完結させていくこと`,
+                    `${cleanDraft}で、誰も気づかないミスを未然に防げた瞬間`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}のように、ミスなく正確・迅速にやり切る力`,
+                    `${cleanDraft}のように、業務の手順やフォーマットを改善する工夫`,
+                    `${cleanDraft}のように、複雑な情報をわかりやすく整理する力`,
+                    `${cleanDraft}のように、地道な作業にも責任を持って取り組む誠実さ`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}を正確かつスピーディにこなすこと`,
+                    `${cleanDraft}で作業手順を改善できた時のやりがい`,
+                    `${cleanDraft}のような緻密な作業が得意なこと`,
+                    `${cleanDraft}のスキルを客観的に評価してほしい`
+                ];
+            }
+        }
+        // ④ 企画・分析・リサーチ・文章系
+        else if (/企画|分析|調査|リサーチ|文章|執筆|ライティング|ブログ|読書|アイデア/i.test(text)) {
+            if (isImmersionQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}で、色々な情報を集めて共通点や法則を見出すこと`,
+                    `${cleanDraft}で、自分の言葉で言語化して人に伝えるプロセス`,
+                    `${cleanDraft}で、新しいアイデアや解決策の構想を練る時間`,
+                    `${cleanDraft}で、複雑な問題の本質を整理してクリアにする瞬間`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}のように、物事の本質を深く掘り下げる探究心`,
+                    `${cleanDraft}のように、相手に伝わる構成や言葉を選ぶ言語化力`,
+                    `${cleanDraft}のように、多角的な視点から仮説を立てる企画力`,
+                    `${cleanDraft}のように、客観的な根拠をもとに論理を構築する力`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}をじっくり深掘りする時間`,
+                    `${cleanDraft}を通じて新しい視点が見つかった時`,
+                    `${cleanDraft}の楽しさを仕事でも再現したい`,
+                    `${cleanDraft}の強みをどうアピールするか`
+                ];
+            }
+        }
+        // ⑤ 接客・対人・コミュニケーション系
+        else if (/接客|相談|教える|サポート|営業|顧客|チーム|人と話す|同僚|仲間/i.test(text)) {
+            if (isImmersionQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}で、相手から直接感謝されたり喜ばれた瞬間`,
+                    `${cleanDraft}で、話を聞いて相手のモヤモヤが解消された時`,
+                    `${cleanDraft}で、チームで協力して一つの目標を達成できたこと`,
+                    `${cleanDraft}のように、人と人が繋がるきっかけを作れた時間`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}のように、相手の立場に立って共感できる傾聴力`,
+                    `${cleanDraft}のように、安心感を与えて信頼関係を築く力`,
+                    `${cleanDraft}のように、周囲の状況を把握して柔軟にフォローする気配り`,
+                    `${cleanDraft}のように、チームの雰囲気を明るく前向きにする対人力`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}を通じて相手が笑顔になった時`,
+                    `${cleanDraft}で信頼関係を築けたと感じる理由`,
+                    `${cleanDraft}のやりがいをもっと深めたい`,
+                    `${cleanDraft}でのコミュニケーションの工夫`
+                ];
+            }
+        }
+        // ⑥ 転職・キャリア移行のキーワード
+        else if (/転職|辞め|退職|独立|起業/i.test(text)) {
             dynamicSuggestions = [
-                `${currentDraft}ということについて`,
-                `${currentDraft}と感じる理由`,
-                `具体的には...`,
-                `話せてすっきりした`
+                `${cleanDraft}を考え始めたきっかけと今のモヤモヤ`,
+                `${cleanDraft}において未経験の職種に挑戦できるか不安がある`,
+                `${cleanDraft}だけでなく今の職場に残る選択肢も含めて整理したい`,
+                `${cleanDraft}を通して自分が納得できる仕事選びの軸を見つけたい`
             ];
         }
-        return { suggestions: dynamicSuggestions, readinessScore: 0.5 };
+        // ⑦ 人間関係のキーワード
+        else if (/人間関係|上司|同僚|部下|距離感|コミュニケーション/i.test(text)) {
+            dynamicSuggestions = [
+                `${cleanDraft}で一番ストレスや負担を感じる点`,
+                `${cleanDraft}での相手への伝え方や距離感を工夫したい`,
+                `${cleanDraft}において周囲の目を気にしすぎて疲れてしまうこと`,
+                `${cleanDraft}に悩まず本音で安心して話せる環境を求めている`
+            ];
+        }
+        // ⑧ 将来・不安のキーワード
+        else if (/将来|不安|未来|先行き|年齢|このまま/i.test(text)) {
+            dynamicSuggestions = [
+                `${cleanDraft}について数年後のキャリア像が描けないこと`,
+                `${cleanDraft}を感じておりこのまま今の仕事を続けていいか迷う`,
+                `${cleanDraft}を解消するためにまず踏み出せる小さな行動`,
+                `${cleanDraft}の背景にある自分の価値観や強みを整理したい`
+            ];
+        }
+        // ⑨ 役職・責任・プレッシャー・休養のキーワード
+        else if (/役職|責任|重み|重圧|プレッシャー|管理職|期待/i.test(text)) {
+            dynamicSuggestions = [
+                `${cleanDraft}に押しつぶされそうな気持ちがある`,
+                `${cleanDraft}から離れて本来の自分に戻る時間がほしい`,
+                `${cleanDraft}を一人で抱え込みすぎて苦しい`,
+                `${cleanDraft}について周囲とどう分かち合えるか考えたい`
+            ];
+        }
+        // ⑩ 疲労・休養のキーワード
+        else if (/疲れ|辛い|しんどい|休みたい|休め|休息|切り離|キャパ|限界/i.test(text)) {
+            dynamicSuggestions = [
+                `${cleanDraft}と感じており今は少し心と体を休めたい`,
+                `${cleanDraft}な状態で仕事量がキャパオーバーになっている`,
+                `${cleanDraft}な気持ちを誰かに受け止めてほしかった`,
+                `${cleanDraft}を避けて無理のない働き方やペースを考えたい`
+            ];
+        }
+        // ⑩ 一般的な単語（質問トピック × 単語のインテリジェント自然合成）
+        else {
+            if (isImmersionQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}に無心で集中している時間`,
+                    `${cleanDraft}の手順を工夫してサクサク進める工程`,
+                    `${cleanDraft}が形になって完成・達成できた瞬間`,
+                    `周りを気にせず自分のペースで取り組める環境`
+                ];
+            } else if (isStrengthQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}を丁寧かつ正確にやり切る力`,
+                    `${cleanDraft}において周囲から頼りにされること`,
+                    `${cleanDraft}の効率や手順を自ら改善できる点`,
+                    `${cleanDraft}に粘り強く取り組み続けられる集中力`
+                ];
+            } else if (isBurdenQuestion || isIssueQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}についてどう進めるべきか迷っている`,
+                    `${cleanDraft}に対する周囲の理解や評価に不安がある`,
+                    `${cleanDraft}に十分な時間を割けずもどかしい`,
+                    `${cleanDraft}の今後の方向性を一度整理したい`
+                ];
+            } else if (isFutureQuestion) {
+                dynamicSuggestions = [
+                    `${cleanDraft}を今後のキャリアにどう活かせるか`,
+                    `${cleanDraft}に関わる機会をもっと増やしたい`,
+                    `${cleanDraft}を仕事にする上での現実的な課題`,
+                    `${cleanDraft}の経験を次のステップに繋げたい`
+                ];
+            } else {
+                dynamicSuggestions = [
+                    `${cleanDraft}に取り組んでいる具体的な場面`,
+                    `${cleanDraft}を通じて大切にしたいこだわり`,
+                    `${cleanDraft}を始めたきっかけや背景`,
+                    `${cleanDraft}について今感じている率直な思い`
+                ];
+            }
+        }
+
+        return { 
+            suggestions: dynamicSuggestions.slice(0, 4), 
+            readinessScore: calcReadiness 
+        };
     }
 
     const lastMessage = messages[messages.length - 1];
     
-    if (lastMessage && lastMessage.author === MessageAuthor.AI) {
+    if (lastMessage && (lastMessage.author === MessageAuthor.AI || (lastMessage.author as string) === 'model')) {
         const aiText = lastMessage.text;
+
+        // 没頭作業や過去の体験を尋ねられた時（入力前の初期候補）
+        if (/没頭|集中|楽しい|楽しく|夢中|時間を忘れて|取り組めた|場面|心地よい|心地よ|充実感/i.test(aiText)) {
+            return {
+                suggestions: [
+                    'ものづくりや手作業に没頭したこと',
+                    'パソコンでの作業や分析に集中したこと',
+                    '人から喜ばれたり感謝された経験',
+                    'パッとは思いつかないので一緒に探したい'
+                ],
+                readinessScore: calcReadiness
+            };
+        }
+
+        // 強み・適性を尋ねられた時
+        if (/強み|得意|褒められた|感謝|頼りに/i.test(aiText)) {
+            return {
+                suggestions: [
+                    '人から「丁寧だね」と褒められたこと',
+                    '作業の手順を工夫して早く終わらせたこと',
+                    '人の相談に乗って安心してもらえたこと',
+                    '自分の強みがわからないので教えてほしい'
+                ],
+                readinessScore: calcReadiness
+            };
+        }
 
         if (aiText.includes('？') || aiText.includes('?')) {
             if (aiText.includes('状況') || aiText.includes('教えて')) {
-                return { suggestions: ['現状を詳しく話す', '特に変わりはない', '少し整理したい'], readinessScore: 0.5 };
+                return { suggestions: ['現状を詳しく話す', '特に変わりはない', '少し整理したい'], readinessScore: calcReadiness };
             }
             if (aiText.includes('どう') || aiText.includes('いかが')) {
-                return { suggestions: ['そう思う', '違う気がする', 'わからない', '考え中...'], readinessScore: 0.5 };
+                return { suggestions: ['そう思う', '違う気がする', 'わからない', '考え中...'], readinessScore: calcReadiness };
             }
-            return { suggestions: ['はい', 'いいえ', 'どちらとも言えない', '詳しく話したい'], readinessScore: 0.5 };
+            return { suggestions: ['はい', 'いいえ', 'どちらとも言えない', '詳しく話したい'], readinessScore: calcReadiness };
         }
 
         if (aiText.includes('ですね') || aiText.includes('ますよ') || aiText.includes('ワン！')) {
-            return { suggestions: ['聞いてくれてありがとう', '実はもっと話したいことが...', '次のステップに進みたい', '安心した'], readinessScore: 0.5 };
+            return { suggestions: ['聞いてくれてありがとう', '実はもっと話したいことが...', '次のステップに進みたい', '安心した'], readinessScore: calcReadiness };
         }
 
         if (aiText.includes('整理') || aiText.includes('まとめ')) {
-            return { suggestions: ['お願いします', 'もう少し話してから', '今日はここで終わりたい'], readinessScore: 0.5 };
+            return { suggestions: ['お願いします', 'もう少し話してから', '今日はここで終わりたい'], readinessScore: calcReadiness };
         }
     }
 
     return { 
         suggestions: [
-            '今の仕事の悩みを聞いて', 
-            '将来のキャリアが不安', 
-            '自分の強みを知りたい', 
-            '雑談したい'
+            '今の仕事の悩みを聞いてほしい', 
+            '将来のキャリアについて相談したい', 
+            '自分の強みや適性を知りたい', 
+            'まずは気持ちを整理したい'
         ],
-        readinessScore: 0.5
+        readinessScore: calcReadiness
     };
 };
 

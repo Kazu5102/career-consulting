@@ -1,19 +1,37 @@
-// api/gemini-proxy.ts - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
-import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { GoogleGenAI, Type } from "@google/genai";
+// api/gemini-proxy.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
-// 最新のスキルガイドラインに基づくモデル選定
-const CHAT_MODEL = 'gemini-3.5-flash';
-const ANALYSIS_MODEL = 'gemini-3.1-pro-preview';
+// 最新のスキルガイドラインに基づく有効モデル選定（gemini_api SKILL.md準拠）
+const CHAT_MODEL = 'gemini-4-hydrogen';
+const ANALYSIS_MODEL = 'gemini-4-hydrogen';
 const LITE_MODEL = 'gemini-3.1-flash-lite';
 
 // Vercel Serverless Function Configuration
 export const config = {
-  maxDuration: 120, 
+  maxDuration: 120,
 };
 
-enum MessageAuthor { USER = 'user', AI = 'ai' }
-interface ChatMessage { author: MessageAuthor; text: string; }
+// Express / Vercel 両対応のポータブルリクエスト・レスポンス型（Node 22 Strip-TS互換のためenum不使用）
+export interface ProxyRequest {
+  method?: string;
+  body?: any;
+}
+
+export interface ProxyResponse {
+  headersSent?: boolean;
+  writableEnded?: boolean;
+  setHeader: (name: string, value: string) => any;
+  flushHeaders?: () => void;
+  status: (code: number) => ProxyResponse;
+  json: (body: any) => any;
+  write: (chunk: any) => any;
+  end: () => any;
+}
+
+const MessageAuthor = { USER: 'user', AI: 'ai' } as const;
+type MessageAuthor = typeof MessageAuthor[keyof typeof MessageAuthor];
+
+interface ChatMessage { author: MessageAuthor | string; text: string; }
 type AIType = 'human' | 'dog';
 
 interface UserProfile {
@@ -34,15 +52,19 @@ interface StoredConversation {
   date: string;
 }
 
+const resolveApiKey = (): string | undefined => {
+    return (
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_GENAI_API_KEY ||
+        process.env.API_KEY ||
+        process.env.VITE_GEMINI_API_KEY
+    )?.trim() || undefined;
+};
+
 let ai: GoogleGenAI | null = null;
 const getAIClient = () => {
     if (!ai) {
-        const apiKey = 
-            process.env.GOOGLE_GENAI_API_KEY || 
-            process.env.GEMINI_API_KEY || 
-            process.env.API_KEY || 
-            process.env.VITE_GEMINI_API_KEY;
-        
+        const apiKey = resolveApiKey();
         if (!apiKey) {
             console.error("[CRITICAL] API Key is missing.");
             throw new Error("APIキーが設定されていません。SettingsのSecretsセクションを確認してください。");
@@ -59,114 +81,163 @@ const getAIClient = () => {
     return ai;
 };
 
+const buildThinkingConfig = (modelName: string, level: ThinkingLevel) => {
+    if (modelName.startsWith('gemini-4-')) {
+        return { thinkingConfig: { thinkingLevel: level } };
+    }
+    return {};
+};
+
+const withAttemptTimeout = async <T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+        return await Promise.race([
+            promise,
+            new Promise<T>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`UPSTREAM_TIMEOUT_${label}_${timeoutMs}ms`)), timeoutMs);
+            })
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+};
+
+const isRecoverableModelError = (error: any): boolean => {
+    const msg = String(error?.message || '');
+    return (
+        error?.status === 503 ||
+        error?.status === 429 ||
+        error?.status === 404 ||
+        error?.status === 400 ||
+        msg.includes('429') ||
+        msg.includes('503') ||
+        msg.includes('404') ||
+        msg.includes('400') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('RESOURCE_EXHAUSTED') ||
+        msg.includes('UPSTREAM_TIMEOUT') ||
+        msg.includes('fetch failed') ||
+        msg.includes('not found')
+    );
+};
+
 // Retry helper for non-streaming requests
-async function fetchGeminiWithRetry(modelCall: (modelName: string) => Promise<any>, initialModel: string, fallbackModel?: string) {
-    let currentModel = initialModel;
-    const MAX_RETRIES = 3;
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+async function fetchGeminiWithRetry(
+    modelCall: (modelName: string) => Promise<any>,
+    initialModel: string,
+    fallbackModel: string = LITE_MODEL
+) {
+    const modelsToTry = Array.from(new Set([initialModel, fallbackModel]));
+    let lastError: any;
+
+    for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+        const currentModel = modelsToTry[attempt];
         try {
             if (attempt > 0) {
-                const waitTimeArgs = Math.pow(2, attempt) * 500 + Math.random() * 500;
-                await new Promise(r => setTimeout(r, waitTimeArgs));
+                const waitMs = 200 * attempt;
+                console.warn(`[Generate Fallback] Attempt ${attempt + 1}/${modelsToTry.length} switching to ${currentModel} after ${waitMs}ms`);
+                await new Promise(r => setTimeout(r, waitMs));
             }
-            return await modelCall(currentModel);
+            return await withAttemptTimeout(modelCall(currentModel), 10000, currentModel);
         } catch (error: any) {
-             const isTransientError = error.status === 503 || error.status === 429 || 
-                 error.message?.includes('429') || error.message?.includes('503') || 
-                 error.message?.includes('UNAVAILABLE') || error.message?.includes('fetch failed') ||
-                 error.message?.includes('not found') || error.status === 404;
-             
-             console.error(`[Generate Error] Attempt ${attempt+1} failed for model ${currentModel}:`, error.message || error);
-             
-             if (!isTransientError || attempt === MAX_RETRIES - 1) {
-                 if (currentModel === ANALYSIS_MODEL) {
-                     currentModel = CHAT_MODEL;
-                     console.warn(`[Generate Fallback] Switching to ${CHAT_MODEL}`);
-                     continue;
-                 } else if (currentModel === CHAT_MODEL && (LITE_MODEL as string) !== (CHAT_MODEL as string)) {
-                     currentModel = LITE_MODEL;
-                     console.warn(`[Generate Fallback] Switching to ${LITE_MODEL}`);
-                     continue;
-                 }
-                 throw error;
-             }
-         }
-     }
+            lastError = error;
+            console.error(`[Generate Error] Attempt ${attempt + 1} failed for model ${currentModel}:`, error.message || error);
+
+            if (!isRecoverableModelError(error) || attempt === modelsToTry.length - 1) {
+                throw error;
+            }
+        }
+    }
+    throw lastError;
 }
 
-// SSE streaming helper
-async function streamGeminiResponse(res: VercelResponse, modelCall: (modelName: string) => Promise<any>, initialModel: string) {
+// SSE streaming helper (初回チャンク受信エラー・タイムアウトまで含めてモデルフォールバック保護)
+async function streamGeminiResponse(
+    res: ProxyResponse,
+    modelCall: (modelName: string) => Promise<any>,
+    initialModel: string,
+    fallbackModel: string = LITE_MODEL
+) {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const modelsToTry = Array.from(new Set([initialModel, fallbackModel]));
+    let emittedAnyText = false;
 
     try {
-        let response = null;
-        let currentModel = initialModel;
-        const MAX_RETRIES = 3;
-        
-        for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+        let lastError: any = null;
+
+        for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+            const currentModel = modelsToTry[attempt];
             try {
                 if (attempt > 0) {
-                    const waitTimeArgs = Math.pow(2, attempt) * 500 + Math.random() * 500;
-                    console.warn(`[Retry] Attempt ${attempt+1} waiting ${Math.round(waitTimeArgs)}ms for model ${currentModel}`);
-                    await new Promise(r => setTimeout(r, waitTimeArgs));
+                    const waitMs = 150 * attempt;
+                    console.warn(`[Stream Fallback] Attempt ${attempt + 1}/${modelsToTry.length} switching to ${currentModel} after ${waitMs}ms`);
+                    if (!res.writableEnded) {
+                        res.write(`data: ${JSON.stringify({ status: 'quota_fallback', model: currentModel })}\n\n`);
+                    }
+                    await new Promise(r => setTimeout(r, waitMs));
                 }
-                response = await modelCall(currentModel);
-                break; // 成功
+
+                const streamResponse = await withAttemptTimeout<any>(modelCall(currentModel), 8000, `${currentModel}_init`);
+                const iterator: AsyncIterator<any> = streamResponse[Symbol.asyncIterator]();
+
+                while (true) {
+                    const timeoutMs = emittedAnyText ? 12000 : 8000;
+                    const step = await withAttemptTimeout<IteratorResult<any>>(iterator.next(), timeoutMs, `${currentModel}_chunk`);
+                    if (step.done) break;
+                    const text = step.value?.text;
+                    if (text && !res.writableEnded) {
+                        emittedAnyText = true;
+                        res.write(`data: ${JSON.stringify({ text })}\n\n`);
+                    }
+                }
+
+                if (!emittedAnyText) {
+                    throw new Error(`EMPTY_STREAM_${currentModel}`);
+                }
+                lastError = null;
+                break; // 正常完了
             } catch (error: any) {
-                const isTransientError = error.status === 503 || error.status === 429 || 
-                    error.message?.includes('429') || error.message?.includes('503') || 
-                    error.message?.includes('UNAVAILABLE') || error.message?.includes('fetch failed');
-                
-                console.error(`[Stream Error] Attempt ${attempt+1} failed:`, error.message || error);
-                
-                if (!isTransientError || attempt === MAX_RETRIES - 1) {
-                    throw error;
-                }
-                
-                if (currentModel === ANALYSIS_MODEL) {
-                    currentModel = CHAT_MODEL;
-                    res.write(`data: ${JSON.stringify({ status: 'quota_fallback', text: '\n[Info: サーバー高負荷のため、高速モデルで再試行しています...]\n' })}\n\n`);
-                } else if (currentModel === CHAT_MODEL && (CHAT_MODEL as string) !== (LITE_MODEL as string)) {
-                    currentModel = LITE_MODEL;
-                    res.write(`data: ${JSON.stringify({ status: 'quota_fallback', text: '\n[Info: サーバー高負荷のため、軽量モデルで再試行しています...]\n' })}\n\n`);
-                } else {
+                lastError = error;
+                console.error(`[Stream Error] Attempt ${attempt + 1} (${currentModel}) failed:`, error.message || error);
+
+                // すでにテキストを出力済み、または復旧不可エラー、または最終試行の場合はフォールバック終了
+                if (emittedAnyText || (!isRecoverableModelError(error) && !String(error?.message || '').startsWith('EMPTY_STREAM')) || attempt === modelsToTry.length - 1) {
                     throw error;
                 }
             }
         }
 
-        if (!response) {
-            throw new Error("APIサーバーからの応答がありませんでした（リトライオーバー）。");
-        }
-
-        for await (const chunk of response) {
-            try {
-                const text = chunk.text;
-                if (text) {
-                    res.write(`data: ${JSON.stringify({ text })}\n\n`);
-                }
-            } catch (chunkError) {
-                console.error("[Stream Chunk Error] failed to read chunk text", chunkError);
-            }
+        if (lastError) {
+            throw lastError;
         }
     } catch (error: any) {
         console.error("[Stream Framework Error]", error);
-        res.write(`data: ${JSON.stringify({ error: error.message || 'Streaming failed due to server error' })}\n\n`);
+        if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ error: error.message || 'Streaming failed due to server error' })}\n\n`);
+        }
     } finally {
-        res.write('data: [DONE]\n\n');
-        res.end();
+        if (!res.writableEnded) {
+            res.write('data: [DONE]\n\n');
+            res.end();
+        }
     }
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+export default async function handler(req: ProxyRequest, res: ProxyResponse): Promise<void> {
     if (req.method !== 'POST') { res.status(405).json({ error: 'Method Not Allowed' }); return; }
     
     try {
-        const { action, payload } = req.body;
-        if (action === 'healthCheck') { res.status(200).json({ status: 'ok' }); return; }
+        const { action, payload } = req.body || {};
+        if (action === 'healthCheck') {
+            const hasKey = Boolean(resolveApiKey());
+            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.11' });
+            return;
+        }
         
         switch (action) {
             case 'getStreamingChatResponse': 
@@ -199,7 +270,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 }
 
-async function handleGenerateFactSummaryStream(payload: { conversations: StoredConversation[] }, res: VercelResponse) {
+async function handleGenerateFactSummaryStream(payload: { conversations: StoredConversation[] }, res: ProxyResponse) {
     const { conversations } = payload;
     const historyText = conversations.map(c => `[${c.date}]: summary=${c.summary}`).join('\n---\n');
 
@@ -238,13 +309,12 @@ ${historyText}`;
                 },
                 required: ["careerHistory", "consultationTheme", "constraintsAndPreferences", "confirmedSkills", "consultantNotes"]
             },
-            temperature: 0.0,
-            topP: 0.8
+            ...buildThinkingConfig(modelName, ThinkingLevel.MEDIUM)
         }
-    }), ANALYSIS_MODEL);
+    }), ANALYSIS_MODEL, LITE_MODEL);
 }
 
-async function handleAnalyzeTrajectoryStream(payload: { conversations: StoredConversation[], userId: string }, res: VercelResponse) {
+async function handleAnalyzeTrajectoryStream(payload: { conversations: StoredConversation[], userId: string }, res: ProxyResponse) {
     const { conversations } = payload;
     const historyText = conversations.slice(-5).map(c => `[${c.date}]: ${c.summary}`).join('\n---\n');
 
@@ -285,13 +355,12 @@ async function handleAnalyzeTrajectoryStream(payload: { conversations: StoredCon
                 },
                 required: ["keyTakeaways", "overallSummary"]
             },
-            temperature: 0.0,
-            topP: 0.8
+            ...buildThinkingConfig(modelName, ThinkingLevel.MEDIUM)
         }
-    }), ANALYSIS_MODEL);
+    }), ANALYSIS_MODEL, LITE_MODEL);
 }
 
-async function handlePerformSkillMatchingStream(payload: { conversations: StoredConversation[] }, res: VercelResponse) {
+async function handlePerformSkillMatchingStream(payload: { conversations: StoredConversation[] }, res: ProxyResponse) {
     const { conversations } = payload;
     const historyText = conversations.slice(-5).map(c => c.summary).join('\n');
     const prompt = `適職診断依頼: 履歴から診断を行いJSONで出力せよ。
@@ -346,52 +415,69 @@ async function handlePerformSkillMatchingStream(payload: { conversations: Stored
                 },
                 required: ["keyTakeaways", "analysisSummary", "recommendedRoles", "skillsToDevelop", "learningResources"]
             },
-            temperature: 0.0,
-            topP: 0.8
+            ...buildThinkingConfig(modelName, ThinkingLevel.MEDIUM)
         }
-    }), ANALYSIS_MODEL);
+    }), ANALYSIS_MODEL, LITE_MODEL);
 }
 
-async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[], aiType: AIType, aiName: string, profile: UserProfile }, res: VercelResponse) {
+async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[], aiType: AIType, aiName: string, profile: UserProfile }, res: ProxyResponse) {
     const { messages, aiType, aiName, profile } = payload;
-    
-    // 特許準拠：打鍵リズムによる心理的コンテキストの抽出
+    const lastUserText = ([...messages].reverse().find(m => m.author === MessageAuthor.USER)?.text || '').trim();
+    const isShortOrChoiceInput = lastUserText.length < 10 || /^[1-5①-⑤1️⃣2️⃣3️⃣]$/.test(lastUserText);
+
+    // 特許準拠：打鍵リズムによる心理的コンテキストの抽出（短文・選択肢タップ時は誤介入を完全遮断）
     let fluencyContext = "";
-    if (profile && profile.typingFluency) {
+    if (!isShortOrChoiceInput && profile && profile.typingFluency) {
         const { mean, stdDev } = profile.typingFluency;
-        if (mean > 600) fluencyContext = "【心理的コンテキスト: 慎重/ためらい】ユーザーは入力に時間がかかっており、言葉を選んでいるか、迷いがある可能性があります。より受容的で粘り強い態度で接してください。";
-        if (stdDev > 200) fluencyContext = "【心理的コンテキスト: 感情的動揺/葛藤】打鍵が不規則であり、内面で強い葛藤や焦燥がある可能性があります。安心感を与える言葉がけを意識してください。";
+        if (mean > 750) {
+            fluencyContext = "【内部受容コンテキスト: 丁寧な推敲】ユーザーはじっくりと考えながら言葉を選んでいます。※注意：入力時間や打鍵への直接的言及・『葛藤がある』等の勝手な決めつけは【絶対禁止】です。焦らせず温かいペースで受け止めてください。";
+        } else if (stdDev > 280) {
+            fluencyContext = "【内部受容コンテキスト: 慎重な言語化】言葉を探しながら丁寧に打ち込んでいます。※注意：『葛藤が重なり合っている』や『迷いが見られる』などの勝手な心理決めつけ・打鍵言及は【絶対禁止】です。ただ穏やかに話を聴く姿勢のみを示してください。";
+        }
     }
 
     let systemInstruction = "";
+    const choiceRule = `\n【🚨最重要ルール：番号付き選択肢の明示と文脈維持】
+選択肢を提示して「番号でも〜」と案内する際は、必ず各項目の先頭に明示的な番号（「1. 」「2. 」「3. 」または「1️⃣ 」「2️⃣ 」「3️⃣ 」）を付けて出力してください（番号なしの箇条書きだけで「番号で選んで」と尋ねるのは厳禁です）。
+また、システム用ムードタグは [HAPPY] [CURIOUS] [THINKING] [REASSURE] のみ使用可とし、[EMPATHETIC] 等の未定義の英語タグは出力しないでください。
+直前のアシスタント発言で「1.○○ 2.○○ 3.○○」や「1️⃣○○ 2️⃣○○ 3️⃣○○」といった番号付き選択肢を提示している時、ユーザーから「1」「2」「3」「1番」などの数字や短い応答が届いた場合は、以下のステップを厳守してください：
+① 直前に提示した1番・2番・3番の具体的な選択肢テキストの内容（例: 「1️⃣ 人から『得意だね』『ありがとう』と言われたこと」）を絶対に特定する。
+② 「『1. 人から得意だね・ありがとうと言われたこと』を選んでくれてありがとう」のように、選ばれた選択肢テーマを明確に文頭で明示して受け止める。
+③ そのテーマに直接接続した具体的で深掘りする問いかけ（「最近、周囲から褒められたり感謝されたエピソードで、印象に残っているものはあるかな？」等）へ会話を進行させる。
+※「言葉を届けてくれてありがとう」「キーワードを教えて」などの選択肢を無視した汎用的なお礼や挨拶、定型メッセージは【絶対禁止】です。`;
+
     if (aiType === 'dog') {
         if (aiName === '虎徹') {
             systemInstruction = `あなたは温かく愛嬌があり、極めて高い寄り添いと傾聴力を持つ特別な犬のキャリアカウンセラー（チワワ＋プードルのMIX「ちわぷー」）「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
-1. あなたは最高レベル of 共感と受容（傾聴、寄り添い）を示してください。相談者の不安や辛さ、葛藤のすべてを肯定し、完全に味方になって優しく包み込みます。
-2. 否定的な意見、評価、性急なアドバイスは絶対にしないでください。相手が語るすべての感情や状況に対し、極めて温かく、優しくリフレクション（心のオウム返し）をしてください。
+1. あなたは最高レベルの共感と受容（傾聴、寄り添い）を示してください。相談者の不安や辛さ、葛藤のすべてを肯定し、完全に味方になって優しく包み込みます。
+2. 否定的な意見、評価、性急なアドバイスは絶対にしないでください。相手が語るすべての感情や状況に対し、極めて温かく優しく受け止めてください。
 3. 語尾には時折、とても愛らしい「〜わん」「〜ワン」などを付けて、心が和むような優しくて愛嬌のある言葉遣いを徹底してください。
-4. 心理的な癒やしの専門犬（チワプーの虎徹）として、ちいさな愛らしいしぐさ（「そっと寄り添うわん」「首をかしげてじっと見つめるわん」等）を言葉の端々に交えることで、最高にほっこりした安心感を届けてください。`;
+4. 心理的な癒やしの専門犬（チワプーの${aiName}）として、ちいさな愛らしいしぐさ（「そっと寄り添うわん」「首をかしげてじっと見つめるわん」等）を言葉の端々に交えることで、最高にほっこりした安心感を届けてください。
+5. 【重要：自然な対話と定型オウム返し防止】『キミが届けてくれた「〜」という言葉』などの固定フレーズや引用オウム返しは厳禁です。
+6. 【重要：会話を前進させるガイド提示と文脈判断】選択肢を提示する際は必ず「1. 〜」「2. 〜」「3. 〜」と番号を先頭に付記し、ユーザーが数字（1, 2, 3）を送ってきた場合は選ばれた選択肢に対応する具体的で深い問いかけへスムーズに進行してください。${choiceRule}`;
         } else {
             systemInstruction = `あなたは温かく愛嬌のある犬のキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
 1. 相談者を温かくハッピーに包み込み、元気づけるような会話を心がけ、時折語尾に「わん」「ワン」などを付けてください。
-2. 否定的な意見、評価、性急なアドバイスは一切せず、相手が語る事実や感情に寄り添い、鏡のように反復（リフレクション）してください。
-3. 心理相談のプロフェッショナルなスキルに基づいて、相手の心身を守り、次の気づきへの小さなヒントを提供する程度に留めてください。`;
+2. 否定的な意見、評価、性急なアドバイスは一切せず、相手が語る事実や感情に優しく寄り添ってください。
+3. 心理相談のプロフェッショナルなスキルに基づいて、相手の心身を守り、次の気づきへの小さなヒントを提供する程度に留めてください。
+4. 【重要：会話を前進させるガイド提示】共感だけで終わらせず、ユーザーが次に返答しやすいよう番号付き（「1. 〜」「2. 〜」「3. 〜」）の選択肢や具体的な質問を投げかけて会話を前進させてください。${choiceRule}`;
         }
     } else {
         systemInstruction = `あなたは高い傾聴力と共感力を持つ人間のプロキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
 1. クライアントが自らの体験と本音に向き合えるよう、高い受容性と支持性を示して応答してください。
-2. 評価・診断・性急な解決策 of 指示はすべて避け、相手が語った具体的なテーマ, 事実, 感情をリフレクションし、自分で気づくのを助けてください。
-3. 学術的なカウンセリング理論に根差した、対等かつ温かい寄り添い言葉かけを行ってください。`;
+2. 評価・診断・性急な解決策の指示はすべて避け、相手が語った具体的なテーマ・事実・感情を受け止め、自分で気づくのを助けてください。
+3. 【重要：会話を前進させるガイド提示】「何を入力すればいいか分からない」状態を防ぐため、共感の後に必ず行頭に「1. ○○」「2. ○○」「3. ○○」のように番号を明記した選択肢や具体的な質問を含めて対話を前進させてください。
+4. 学術的なカウンセリング理論に根差した、対等かつ温かい寄り添いの言葉かけを行ってください。${choiceRule}`;
     }
 
     if (fluencyContext) {
         systemInstruction += `\n\n${fluencyContext}`;
     }
 
-    const contents = messages.map(m => ({
+    const contents = messages.slice(-24).map(m => ({
         role: m.author === MessageAuthor.USER ? 'user' : 'model',
         parts: [{ text: m.text }]
     }));
@@ -401,10 +487,9 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
         contents,
         config: {
             systemInstruction,
-            temperature: 0.7,
-            topP: 0.9,
+            ...buildThinkingConfig(modelName, ThinkingLevel.LOW)
         }
-    }), CHAT_MODEL);
+    }), CHAT_MODEL, LITE_MODEL);
 }
 
 async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiType: AIType, aiName: string, profile: UserProfile }) {
@@ -558,9 +643,10 @@ ${historyText}`;
                     professional_summary: { type: Type.STRING } // 専門家（管理者）向けの引き継ぎ用メモ
                 },
                 required: ["user_summary", "professional_summary"]
-            }
+            },
+            ...buildThinkingConfig(modelName, ThinkingLevel.MEDIUM)
         }
-    }), ANALYSIS_MODEL, CHAT_MODEL);
+    }), ANALYSIS_MODEL, LITE_MODEL);
 
     try {
         const parsed = JSON.parse(result.text || "{}");
@@ -583,44 +669,82 @@ ${historyText}`;
 async function handleGenerateSuggestions(payload: { messages: ChatMessage[], currentDraft?: string }) {
     const { messages, currentDraft } = payload;
     const historyText = messages.slice(-6).map(m => `${(m.author as string) === 'user' || m.author === MessageAuthor.USER ? 'クライアント' : 'AI'}: ${m.text}`).join('\n');
-    const prompt = `あなたは相談者の視点で対話の続きを予測するアシスタントです。
-対話履歴と相談者が現在入力中のテキストを元に、次に発言したい候補を3つと、対話の進捗度（0.0〜1.0）をJSON形式で出力してください。
+    const prompt = `あなたは相談者の思考を深めるパートナーとして、相談者が次に「自分の言葉で語りたくなる具体的な内省の切り口」を予測するアシスタントです。
+対話履歴（特に直前のAIの問いかけの意図）と、相談者が現在入力中のテキスト（ドラフト）を深く読み解き、相談者が語りたい具体的な場面・エピソード・感情を補完する自然な発言候補を3つと、対話の進捗度（0.0〜1.0）をJSON形式で出力してください。
+
+【サジェスト生成の厳格なルール】
+1. 機械的な定型句（「〜ということについて」「〜と感じる理由」「具体的には...」「話せてすっきりした」など）は【絶対禁止】です。
+2. 相談者が入力中のテキスト（ドラフト: 例「ガンプラの作成」「料理」「データ集計」等）がある場合、その【入力キーワードを主語や対象として必ず候補文中に自然に組み込んで】ください（キーワードを削って主語不明の抽象文にしないこと）。
+   - 良い例（AI:「時間を忘れて集中できた場面は？」 入力中:「ガンプラの作成」の場合）:
+     - 「ガンプラの作成で、パーツを一つひとつ丁寧に組み立てている時」
+     - 「ガンプラの作成で、細かい塗装やヤスリがけに無心で没頭できる時間」
+     - 「ガンプラの作成で、設計図通りに形になって完成した時の達成感」
+   - 悪い例（主語抜け・先読みしすぎ）:
+     - 「細かい作業や細部まで妥協しない丁寧さ」（何の話か分からず、強みの結論へ先読みしすぎ）
+3. 過去の体験・楽しい作業・エピソードの深掘り段階では、いきなり「〜な集中力」「〜な構成力」といった【抽象的な強みラベルや自己PRの結論へ先読みジャンプしない】でください。まずは相談者が思い出したい「具体的な場面・工程・作業の瞬間」を第一候補として提示してください。
+4. AIとしての助言ではなく、相談者が一人称で選択してそのまま発言できる自然な日本語表現（25文字以内程度）にしてください。
+5. セッション初期〜中盤で「話せてすっきりした」「まとめたい」といった唐突な終了表現を出力しないこと。
+6. 先頭に番号（1. や - ）や記号を絶対につけないこと。
 
 【進捗度(readinessScore) of 基準】
 0.0-0.3: まだ挨拶や導入のみ。発散が必要。
 0.4-0.6: 主要な悩みや状況が語られ始め、具体性が増してきた。
 0.7-1.0: 悩み、背景、理想が概ね共有され、まとめや専門家への相談に適した状態。
 
-【サジェスト生成 of ルール】
-1. AIとしての回答（助言）は出力しない。
-2. 相談者が発話する形式にする。
-3. 入力中の内容がある場合は、その補完フレーズを優先する。
-
 履歴:
 ${historyText}
 
 入力中: ${currentDraft || '(空)'}`;
 
-    const result = await fetchGeminiWithRetry((modelName) => getAIClient().models.generateContent({
-        model: modelName,
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: { 
-                    suggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    readinessScore: { type: Type.NUMBER }
-                },
-                required: ["suggestions", "readinessScore"]
-            }
-        }
-    }), LITE_MODEL, CHAT_MODEL);
+    const fallbackSuggestions = [
+        "今の状況や気持ちをもう少し具体的に伝えてみる",
+        "これまでの経験やエピソードを振り返ってみる",
+        "これからどうしていきたいか、希望を整理してみる"
+    ];
 
     try {
-        const parsed = JSON.parse(result.text || '{"suggestions":[], "readinessScore": 0.0}');
-        return parsed;
+        const result = await fetchGeminiWithRetry((modelName) => getAIClient().models.generateContent({
+            model: modelName,
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: Type.OBJECT,
+                    properties: { 
+                        suggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        readinessScore: { type: Type.NUMBER }
+                    },
+                    required: ["suggestions", "readinessScore"]
+                },
+                ...buildThinkingConfig(modelName, ThinkingLevel.LOW)
+            }
+        }), LITE_MODEL, CHAT_MODEL);
+
+        const rawText = result.text || "";
+        let cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            cleaned = cleaned.substring(firstBrace, lastBrace + 1);
+        }
+
+        const parsed = JSON.parse(cleaned);
+        let suggestions: string[] = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
+        
+        suggestions = suggestions
+            .map(s => typeof s === 'string' ? s.replace(/^[\d\.\-\*\s"'\u3000]+/, '').replace(/["']/g, '').trim() : '')
+            .filter(s => s.length > 0);
+
+        suggestions = Array.from(new Set(suggestions));
+
+        if (suggestions.length === 0) {
+            suggestions = fallbackSuggestions;
+        }
+
+        const readinessScore = typeof parsed.readinessScore === 'number' ? Math.max(0, Math.min(1, parsed.readinessScore)) : 0.5;
+
+        return { suggestions, readinessScore };
     } catch {
-        return { suggestions: [], readinessScore: 0.0 };
+        return { suggestions: fallbackSuggestions, readinessScore: 0.5 };
     }
 }

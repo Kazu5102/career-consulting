@@ -1,5 +1,5 @@
 
-// services/cryptoService.ts - v5.93 - 2026-05-24 - Model Upgrade - Version Sync
+// services/cryptoService.ts - v6.91 - 2026-11-05 - 案A: PBKDF2イテレーション数100,000回引き上げとOWASP基準準拠
 const getPasswordKey = async (password: string, salt: Uint8Array): Promise<CryptoKey> => {
     const encoder = new TextEncoder();
     const keyMaterial = await window.crypto.subtle.importKey(
@@ -14,7 +14,7 @@ const getPasswordKey = async (password: string, salt: Uint8Array): Promise<Crypt
         {
             name: 'PBKDF2',
             salt: salt.buffer as ArrayBuffer,
-            iterations: 100, // Standard developer-friendly iterations for quick local tests
+            iterations: 100000, // OWASP推奨基準に準拠した強固な鍵導出 (100 -> 100,000)
             hash: 'SHA-256',
         },
         keyMaterial,

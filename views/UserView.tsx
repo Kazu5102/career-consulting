@@ -1,5 +1,5 @@
 
-// views/UserView.tsx - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
+// views/UserView.tsx - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatMessage, MessageAuthor, StoredConversation, AIType, UserProfile } from '../types';
 import { getStreamingChatResponse, generateSummary, generateSuggestions } from '../services/index';
@@ -50,6 +50,14 @@ const CRISIS_KEYWORDS = [
 ];
 
 const INSTANT_KEYWORDS: Record<string, string[]> = {
+    '役職': ['役職の重みや責任に押しつぶされそうな気持ち', '周囲からの期待に応え続けなければという重圧', '役職を離れて本来の自分に戻りたいと感じること'],
+    '重み': ['今の役割にかかるプレッシャーや重みについて', '期待に応えようとして気を張り続けている疲れ', '少し肩の荷を下ろせる時間がほしい'],
+    '責任': ['責任が重く感じて心が休まらない', '一人で抱え込みすぎている現状について', '周囲に頼りづらく感じていること'],
+    'プレッシャー': ['日々のプレッシャーが重くのしかかっている', '失敗できないという緊張感がずっと抜けない', '安心して弱音を吐ける場がほしい'],
+    '休息': ['休もうとしても仕事が頭から離れない', '自分のケアや休息がうまく取れない悩み', 'オンとオフの切り替えが難しく感じている'],
+    '休め': ['休みの日でも気持ちを切り離せないこと', 'ゆっくり休むことに罪悪感を感じてしまう', '心と体をリセットできる時間をつくりたい'],
+    '本来': ['本来の自分らしさが分からなくなっている', 'これからの生き方や働き方を見つめ直したい', '役割を離れたときの自分の気持ちを整理したい'],
+    '生き方': ['これからの生き方をじっくり考え直したい', '今の働き方が自分の価値観と合っているか迷う', '本当に大切にしたい時間の使い方を探したい'],
     '仕事': ['仕事の悩みについて', '業務内容の話', '職場の人間関係', 'キャリアの方向性'],
     '転職': ['転職を考えている', '今の仕事を辞めたい', '未経験分野への挑戦', 'スキルアップ'],
     '人間関係': ['上司との関係', '同僚とのトラブル', 'チームの雰囲気', 'コミュニケーション'],
@@ -80,8 +88,106 @@ const GREETINGS = {
   dog: (name: string) => `[HAPPY] こんにちは、${name}だワン！会えて嬉しいワン！今のあなたの気持ちや、がんばっていること、なんでもお話ししてほしいワン。ボクがしっかり寄りさとって、一緒にこれからのことを整理するワン。キミが元気に一歩踏み出せるように応援するからね！まずは、今のキミはどんな感じかな？`
 };
 
+// AI応答テキストから選択肢（①...、1️⃣...、箇条書き、および「この中から近いものを〜」直前の記号なし選択肢行）を抽出するヘルパー
+const extractSuggestionsFromAiText = (text: string): string[] => {
+  if (!text) return [];
+  const extracted: string[] = [];
+
+  // 1. 単一行・インライン形式（「①...」「②...」「③...」）の抽出を最優先
+  const inlineMatches = text.match(/「([①②③④⑤1️⃣2️⃣3️⃣4️⃣5️⃣][^」]{1,28})」/g);
+  if (inlineMatches && inlineMatches.length >= 2) {
+    inlineMatches.forEach(raw => {
+      const inner = raw.replace(/[「」\*\*]/g, '').trim();
+      const matchSymbol = inner.match(/^([①②③④⑤1️⃣2️⃣3️⃣4️⃣5️⃣])\s*(.*)$/);
+      if (matchSymbol) {
+        const label = matchSymbol[2].split('（')[0].trim();
+        if (label.length > 0 && label.length <= 26) {
+          extracted.push(`${matchSymbol[1]} ${label}`);
+        }
+      }
+    });
+    if (extracted.length >= 2) {
+      return Array.from(new Set(extracted));
+    }
+  }
+
+  // 2. 改行番号付きリスト形式の抽出（必ず2件以上ある場合のみ選択肢メニューとして採用）
+  const lines = text.split('\n');
+  const lineSuggestions: string[] = [];
+  lines.forEach(line => {
+    const trimmed = line.trim();
+    if (/^(1️⃣|2️⃣|3️⃣|4️⃣|5️⃣|①|②|③|④|⑤|\d+\.)/i.test(trimmed)) {
+      const clean = trimmed
+        .replace(/^(1️⃣|2️⃣|3️⃣|4️⃣|5️⃣|①|②|③|④|⑤|\d+\.)\s*/i, '')
+        .replace(/\*\*/g, '')
+        .split('：')[0]
+        .split(':')[0]
+        .trim();
+      if (clean && clean.length > 0 && clean.length <= 36) {
+        const matchSymbol = trimmed.match(/^(1️⃣|2️⃣|3️⃣|4️⃣|5️⃣|①|②|③|④|⑤|\d+\.)/i);
+        const prefix = matchSymbol ? matchSymbol[0] : '';
+        lineSuggestions.push(prefix ? `${prefix} ${clean}` : clean);
+      }
+    }
+  });
+
+  if (lineSuggestions.length >= 2) {
+    return Array.from(new Set(lineSuggestions));
+  }
+
+  // 3. 箇条書き記号（・, -, *, ● 等）の抽出
+  const bulletSuggestions: string[] = [];
+  lines.forEach(line => {
+    const trimmed = line.trim();
+    if (/^[・\-\*●◆▶]\s*/.test(trimmed)) {
+      const clean = trimmed.replace(/^[・\-\*●◆▶]\s*/, '').replace(/\*\*/g, '').trim();
+      if (clean.length >= 3 && clean.length <= 46 && !/[？?]$/.test(clean)) {
+        bulletSuggestions.push(clean);
+      }
+    }
+  });
+  if (bulletSuggestions.length >= 2) {
+    return Array.from(new Set(bulletSuggestions)).slice(0, 4);
+  }
+
+  // 4. 番号・記号なし並列選択肢（「この中から近いものを」「どれが」等の直前に並ぶ主題行）の抽出
+  const cueIdx = lines.findIndex(l => /この中から|近いもの|選んで|どれか|どちらに|いかがでしょう/i.test(l));
+  if (cueIdx > 0) {
+    const unnumberedOptions: string[] = [];
+    for (let i = cueIdx - 1; i >= 0 && i >= cueIdx - 5; i--) {
+      const t = lines[i].replace(/\*\*/g, '').trim();
+      if (!t) continue;
+      // 会話文・あいさつ・質問文は除外し、テーマ・選択肢行のみを拾う
+      if (
+        t.length >= 4 &&
+        t.length <= 46 &&
+        !/[？?。]$/.test(t) &&
+        !/(でしょうか|ですか|ですね|ますか|ありがとう|教えて|お話し|例えば|たとえば)/.test(t)
+      ) {
+        unnumberedOptions.unshift(t);
+      } else if (unnumberedOptions.length > 0) {
+        break;
+      }
+    }
+    if (unnumberedOptions.length >= 2) {
+      return Array.from(new Set(unnumberedOptions)).slice(0, 4);
+    }
+  }
+
+  // リスト形式の選択肢が抽出されなかった場合でも、AIの質問に応じたスムーズな返答HINTをセット
+  if (text.includes('どんなものがあったかな') || text.includes('どんな場面') || text.includes('深掘り') || text.includes('没頭できた作業') || text.includes('印象に残っている')) {
+    return ["特に思いつかない", "仕事での出来事", "趣味・個人の体験"];
+  } else if (text.includes('一番疲れた作業') || text.includes('一番ラクだった時間') || text.includes('負担を感じた') || text.includes('時間を使っている作業')) {
+    return ["デスクワーク・事務作業", "人とのやり取り・接客", "特に思いつかない"];
+  } else if (text.includes('今一番変えたい') || text.includes('モヤモヤしている') || text.includes('テーマ')) {
+    return ["仕事内容・働き方", "職場での人間関係", "自分の適性や強み"];
+  }
+
+  return [];
+};
+
 const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
-  const VERSION = "6.75";
+  const VERSION = "7.11";
   const [isSummaryHighlighted, setIsSummaryHighlighted] = useState<boolean>(false);
   const [view, setView] = useState<UserViewMode>('loading');
   const [userConversations, setUserConversations] = useState<StoredConversation[]>([]);
@@ -108,6 +214,12 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
   const lastApiDraftRef = useRef<string>(''); // API無限ループ防止用キャッシュ
   const lastDraftRawRef = useRef<string>(''); // 入力テキストの変更検知用
   const isSuggestingRef = useRef<boolean>(false); // 案X: 並行通信ブロック用フラグ
+  const suggestAbortControllerRef = useRef<AbortController | null>(null); // Level 1 最適化: HINT通信の中断制御
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null); // Level 1 最適化: オートセーブデバウンス
+  const pendingSaveDataRef = useRef<any>(null); // 保留中のセーブデータ
+  const baseSuggestionsRef = useRef<string[]>([]); // Ref同期でuseCallback依存ループ防止
+  const consultationReadinessRef = useRef<number>(0);
+  const latestFluencyRef = useRef<{ mean: number; stdDev: number } | undefined>(undefined); // 送信直前までの最新打鍵計測値を保持
 
   const startTimeRef = useRef<number>(0);
   const [backCount, setBackCount] = useState(0);
@@ -133,10 +245,64 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
   const [restoredNotification, setRestoredNotification] = useState<boolean>(false);
 
   useEffect(() => {
+    baseSuggestionsRef.current = baseSuggestions;
+  }, [baseSuggestions]);
+
+  useEffect(() => {
+    consultationReadinessRef.current = consultationReadiness;
+  }, [consultationReadiness]);
+
+  useEffect(() => {
     if (isTyping && onboardingStep < 6) {
       setSuggestionsVisible(false);
     }
   }, [isTyping, onboardingStep]);
+
+  // 再開・自動復元時に直前AI応答から文脈HINTを確実に復元するヘルパー
+  const restoreSuggestionsFromHistory = useCallback((historyMessages: ChatMessage[]) => {
+    const lastAiMsg = [...historyMessages].reverse().find(m => m.author === MessageAuthor.AI);
+    if (!lastAiMsg?.text) return;
+
+    const extracted = extractSuggestionsFromAiText(lastAiMsg.text);
+    if (extracted.length > 0) {
+      baseSuggestionsRef.current = extracted;
+      setBaseSuggestions(extracted);
+      setSuggestions(extracted);
+      setSuggestionsVisible(true);
+      return;
+    }
+
+    setSuggestions([]);
+    setSuggestionsVisible(false);
+    if (suggestAbortControllerRef.current) {
+      suggestAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    suggestAbortControllerRef.current = controller;
+    isSuggestingRef.current = true;
+
+    generateSuggestions(historyMessages.slice(-4), undefined, controller.signal)
+      .then(resp => {
+        if (controller.signal.aborted) return;
+        const fetched = resp?.suggestions?.length ? resp.suggestions : [];
+        if (fetched.length > 0) {
+          const score = resp.readinessScore || 0;
+          consultationReadinessRef.current = score;
+          setConsultationReadiness(score);
+          baseSuggestionsRef.current = fetched;
+          setBaseSuggestions(fetched);
+          setSuggestions(fetched);
+          setSuggestionsVisible(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (suggestAbortControllerRef.current === controller) {
+          suggestAbortControllerRef.current = null;
+        }
+        isSuggestingRef.current = false;
+      });
+  }, []);
 
   useEffect(() => {
     const initData = async () => {
@@ -154,6 +320,9 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
           setAiType(saved.aiType);
           setAiAvatarKey(saved.aiAvatarKey);
           setOnboardingStep(saved.onboardingStep);
+          if (saved.onboardingStep >= 6) {
+              restoreSuggestionsFromHistory(saved.messages);
+          }
           setUserProfile(saved.userProfile);
           setAiMood(saved.aiMood);
           // Restore ID if available, otherwise generate new to prevent overwriting undefined
@@ -167,8 +336,9 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
       }
     };
     initData();
-  }, [userId]);
+  }, [userId, restoreSuggestionsFromHistory]);
 
+  // オートセーブ（Level 1 最適化: 500msデバウンス集約＆アンマウント時フラッシュ）
   useEffect(() => {
       if (view === 'chatting' && messages.length > 0) {
           const dataToSave = {
@@ -182,8 +352,25 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
               userProfile,
               aiMood
           };
-          conversationService.saveAutoSave(userId, dataToSave);
+          pendingSaveDataRef.current = dataToSave;
+
+          if (autoSaveTimerRef.current) {
+              clearTimeout(autoSaveTimerRef.current);
+          }
+          autoSaveTimerRef.current = setTimeout(() => {
+              if (pendingSaveDataRef.current) {
+                  conversationService.saveAutoSave(userId, pendingSaveDataRef.current);
+              }
+          }, 500);
       }
+      return () => {
+          if (autoSaveTimerRef.current) {
+              clearTimeout(autoSaveTimerRef.current);
+          }
+          if (pendingSaveDataRef.current && view === 'chatting') {
+              conversationService.saveAutoSave(userId, pendingSaveDataRef.current);
+          }
+      };
   }, [messages, aiName, aiType, aiAvatarKey, onboardingStep, userProfile, aiMood, view, userId, currentConversationId]);
 
   const handleAvatarSelected = useCallback((selection: { type: AIType, avatarKey: string }) => {
@@ -231,7 +418,17 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
         const msgCount = messages.filter(m => m.author === MessageAuthor.USER).length;
         const summaryLabel = readiness >= 0.9 || msgCount >= 15 ? "✨ ここまでの話をまとめる" : "ここまでの話をまとめる";
         
-        let result = [...baseSuggestions];
+        // 機械的な定型ゴミ句をサニタイズ除外（v6.94 A案）
+        const sanitized = baseSuggestions.filter(s => {
+            if (!s) return false;
+            const t = s.trim();
+            if (t === '話せてすっきりした' || t === '具体的には...' || t.endsWith('ということについて') || t.endsWith('と感じる理由')) {
+                return false;
+            }
+            return true;
+        });
+
+        let result = [...sanitized];
         
         // 統合期 (Phase 3): 内省が非常に深い、または15回以上の対話
         // 情報を十分に集約できたと判断できて以降は、常時HINTのTOPに出現！
@@ -262,15 +459,16 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
   }) => {
     setIsTyping(state.isTyping);
     
-    // Only update fluency when typing stops or deep silent to avoid frequent re-renders
+    // 送信直前まで常に最新打鍵統計をRefへ保持（Enter即送信時の欠落防止）
+    if (state.fluency) {
+        latestFluencyRef.current = state.fluency;
+    }
     if (state.isSilent || state.isDeepSilent) {
         setTypingFluency(state.fluency);
     }
     
     const draft = state.currentDraft;
     const textChanged = draft !== lastDraftRawRef.current;
-    
-    const userMsgCount = messages.filter(m => m.author === MessageAuthor.USER).length;
 
     // AI返信中やエラー時はヒントを一切出さない
     if (isLoading || hasError) {
@@ -279,41 +477,57 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
         return;
     }
 
-    if (state.isTyping && draft.trim().length > 0 && onboardingStep >= 6) {
-        let matched = false;
-        for (const [key, list] of Object.entries(INSTANT_KEYWORDS)) {
-            if (draft.includes(key)) {
-                setSuggestions(list);
-                setSuggestionsVisible(true);
-                matched = true;
-                break;
-            }
-        }
-        // キーワードにマッチしない場合でも、HINT表示を維持する（フォーカス時やタイピング時）
-        if (!matched && textChanged) {
-            if (onboardingStep >= 6) {
-                setSuggestions(baseSuggestions);
-                setSuggestionsVisible(baseSuggestions.length > 0);
-            }
-        }
+    // テキスト変更時のみ未完了のドラフトHINT通信を中断（タイピング完了やフォーカス変化だけでは中断しない）
+    if (textChanged && suggestAbortControllerRef.current) {
+        suggestAbortControllerRef.current.abort();
+        suggestAbortControllerRef.current = null;
+        isSuggestingRef.current = false;
     }
-    // 【内省深堀介入領域】: 動動的学習待機時間(T)超過時 - APIへ推敲文脈の予測（第2段階 HINT）を要求
+
+    const matchInstantKeywords = (rawDraft: string): string[] | null => {
+        const trimmedDraft = rawDraft.trim();
+        if (trimmedDraft.length === 0 || trimmedDraft.length > 14) return null;
+        for (const [key, list] of Object.entries(INSTANT_KEYWORDS)) {
+            if (trimmedDraft === key || trimmedDraft.startsWith(key) || trimmedDraft.includes(key)) {
+                return list;
+            }
+        }
+        return null;
+    };
+
+    if (state.isTyping && draft.trim().length > 0 && onboardingStep >= 6) {
+        const instantList = matchInstantKeywords(draft);
+        if (instantList) {
+            setSuggestions(instantList);
+            setSuggestionsVisible(true);
+        }
+        // 辞書に一致しない場合、既に表示されている文脈HINTは維持し汎用文言で上書きしない
+    }
+    // 【内省深堀介入領域】: 動的学習待機時間(T)超過時 - 入力中ドラフトに連動した第2段階HINTを要求
     else if (state.isDeepSilent && !isLoading && !hasError && onboardingStep >= 6 && !isSuggestingRef.current) {
         if (draft.trim().length >= 2) {
             if (draft !== lastApiDraftRef.current) {
-                lastApiDraftRef.current = draft; // 呼び出し前にキャッシュを更新しループ遮断
-                isSuggestingRef.current = true; // 案X: ブロック開始
+                lastApiDraftRef.current = draft;
+                isSuggestingRef.current = true;
                 
-                // 案V: 無駄な履歴を削ぎ落とし、直近2ラリー（最大4件）だけを文脈として渡す
+                if (suggestAbortControllerRef.current) {
+                    suggestAbortControllerRef.current.abort();
+                }
+                const controller = new AbortController();
+                suggestAbortControllerRef.current = controller;
+
                 const recentMessages = messages.slice(-4);
                 
-                generateSuggestions(recentMessages, draft)
+                generateSuggestions(recentMessages, draft, controller.signal)
                     .then(resp => {
+                        if (controller.signal.aborted) return;
                         if (resp && resp.suggestions && resp.suggestions.length > 0) {
                             const score = resp.readinessScore || 0;
+                            consultationReadinessRef.current = score;
                             setConsultationReadiness(score);
                             const merged = mergeSuggestionsByPhase(resp.suggestions, score);
-                            setBaseSuggestions(merged); // APIから届いたHINTを維持するためにbaseに保存
+                            baseSuggestionsRef.current = merged;
+                            setBaseSuggestions(merged);
                             setSuggestions(merged);
                             setSuggestionsVisible(true);
                             
@@ -323,71 +537,57 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                             }
                         }
                     })
-                    .catch(() => {
-                        const merged = mergeSuggestionsByPhase(FALLBACK_SUGGESTIONS, consultationReadiness);
-                        setBaseSuggestions(merged);
+                    .catch((err) => {
+                        if (controller.signal.aborted || err?.name === 'AbortError') return;
+                        const instantFallback = matchInstantKeywords(draft);
+                        const fallbackList = instantFallback || (baseSuggestionsRef.current.length > 0 ? baseSuggestionsRef.current : FALLBACK_SUGGESTIONS);
+                        const merged = mergeSuggestionsByPhase(fallbackList, consultationReadinessRef.current);
                         setSuggestions(merged);
-                        setSuggestionsVisible(true);
+                        setSuggestionsVisible(merged.length > 0);
                     })
                     .finally(() => {
-                        isSuggestingRef.current = false; // 案X: ブロック解除
+                        if (suggestAbortControllerRef.current === controller) {
+                            suggestAbortControllerRef.current = null;
+                        }
+                        isSuggestingRef.current = false;
                     });
             }
-        } else if (draft.trim().length === 0) {
-            if (textChanged) {
-                if (onboardingStep >= 6) {
-                    setSuggestions(baseSuggestions);
-                    setSuggestionsVisible(baseSuggestions.length > 0);
-                } else {
-                    setSuggestionsVisible(false);
-                }
-            }
+        } else if (draft.trim().length === 0 && textChanged) {
+            const currentBase = baseSuggestionsRef.current;
+            setSuggestions(currentBase);
+            setSuggestionsVisible(currentBase.length > 0);
         }
     }
-    // 【通常入力領域】: 0.6秒のタイピング小休止時はAPI通信を防ぎつつ、ローカル辞書で打感を保つ
+    // 【通常入力領域】: 0.5秒のタイピング小休止時はローカル辞書または既存文脈HINTを維持
     else if (state.isSilent && !state.isDeepSilent && !isLoading && !hasError && onboardingStep >= 6) {
-        if (draft.trim().length >= 2) {
-            let matched = false;
-            for (const [key, list] of Object.entries(INSTANT_KEYWORDS)) {
-                if (draft.includes(key)) {
-                    setSuggestions(list);
+        const trimmedDraft = draft.trim();
+        if (trimmedDraft.length >= 2) {
+            if (draft !== lastApiDraftRef.current) {
+                const instantList = matchInstantKeywords(draft);
+                if (instantList) {
+                    setSuggestions(instantList);
                     setSuggestionsVisible(true);
-                    matched = true;
-                    break;
                 }
             }
-            // matchedでない場合も、APIから届いた既存のHINTや基本HINTを維持する
-            if (!matched && textChanged) {
-                if (onboardingStep >= 6) {
-                    setSuggestions(baseSuggestions);
-                    setSuggestionsVisible(baseSuggestions.length > 0);
-                }
-            }
-        } else if (draft.trim().length === 0) {
-            if (textChanged) {
-                if (onboardingStep >= 6) {
-                    setSuggestions(baseSuggestions);
-                    setSuggestionsVisible(baseSuggestions.length > 0);
-                } else {
-                    setSuggestionsVisible(false);
-                }
-            }
+        } else if (trimmedDraft.length === 0 && textChanged) {
+            const currentBase = baseSuggestionsRef.current;
+            setSuggestions(currentBase);
+            setSuggestionsVisible(currentBase.length > 0);
         }
     }
-    // 入力が消されたら一律非表示
-    else if (draft.trim().length === 0) {
-        if (textChanged) {
-            if (onboardingStep >= 6) {
-                setSuggestions(baseSuggestions);
-                setSuggestionsVisible(baseSuggestions.length > 0);
-            } else {
-                setSuggestionsVisible(false);
-            }
+    // 入力が空になった場合は文脈ベースHINTへ復帰
+    else if (draft.trim().length === 0 && textChanged) {
+        if (onboardingStep >= 6) {
+            const currentBase = baseSuggestionsRef.current;
+            setSuggestions(currentBase);
+            setSuggestionsVisible(currentBase.length > 0);
+        } else {
+            setSuggestionsVisible(false);
         }
     }
     
     lastDraftRawRef.current = draft;
-  }, [isLoading, onboardingStep, messages, hasError, mergeSuggestionsByPhase, consultationReadiness, baseSuggestions]);
+  }, [isLoading, onboardingStep, messages, hasError, mergeSuggestionsByPhase]);
 
   const finalizeAiTurn = async (currentMessages: ChatMessage[]) => {
       setIsLoading(false);
@@ -397,7 +597,7 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
       if (aiText.includes('[HAPPY]')) setAiMood('happy');
       else if (aiText.includes('[CURIOUS]')) setAiMood('curious');
       else if (aiText.includes('[THINKING]')) setAiMood('thinking');
-      else if (aiText.includes('[REASSURE]')) setAiMood('reassure');
+      else if (aiText.includes('[REASSURE]') || aiText.includes('[EMPATHETIC]') || aiText.includes('[WARM]') || aiText.includes('[GENTLE]')) setAiMood('reassure');
       else {
           if (aiText.includes('？')) setAiMood('curious');
           else if (aiText.includes('！')) setAiMood('happy');
@@ -409,42 +609,50 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
       if (msgCount >= 4) setIsConsultationReady(true);
       
       if (onboardingStep >= 6) {
-          // AIターン直後: 最初の一歩をアシストするAPI予測（第1段階 HINT）
-          // APIからの応答を待つ間、ひとまず基本のHINTを提示しておく（システム負荷を考慮したUX向上）
-          const initialMerged = mergeSuggestionsByPhase(FALLBACK_SUGGESTIONS, consultationReadiness);
-          setBaseSuggestions(initialMerged);
-          setSuggestions(initialMerged);
-          setSuggestionsVisible(true);
-
-          isSuggestingRef.current = true; // 案X: ブロック開始
-          // 案V: 履歴を直前の2ラリー（4件）に限定してペイロードを削減
-          const recentMessages = currentMessages.slice(-4);
-          
-          generateSuggestions(recentMessages)
-            .then(resp => {
-                const fetchedSuggestions = resp && resp.suggestions && resp.suggestions.length > 0 ? resp.suggestions : FALLBACK_SUGGESTIONS;
-                const score = resp.readinessScore || 0;
-                setConsultationReadiness(score);
-                const merged = mergeSuggestionsByPhase(fetchedSuggestions, score);
-                setBaseSuggestions(merged);
-                setSuggestions(merged);
-                setSuggestionsVisible(true);
-                
-                // 通常のAIとの対話でも、十分に情報が集約できた場合は自動的に要約ボタンを解放してハイライト誘導
-                if (score >= 0.85) {
-                    setIsConsultationReady(true);
-                    setIsSummaryHighlighted(true);
-                }
-            })
-            .catch(() => {
-                const merged = mergeSuggestionsByPhase(FALLBACK_SUGGESTIONS, consultationReadiness);
-                setBaseSuggestions(merged);
-                setSuggestions(merged);
-                setSuggestionsVisible(true);
-            })
-            .finally(() => {
-                isSuggestingRef.current = false; // 案X: ブロック解除
-            });
+          // AI応答テキストから直接選択肢（①やっていて心地よいこと、1️⃣ これまでの体験 等）を動的抽出
+          const extractedFromText = extractSuggestionsFromAiText(aiText);
+          if (extractedFromText.length > 0) {
+              setBaseSuggestions(extractedFromText);
+              setSuggestions(extractedFromText);
+              setSuggestionsVisible(true);
+              // 選択肢抽出済みターンでは冗長なサジェストAPI呼び出しを省略しサーバー負荷・クォータ消費を半減
+              const estimatedReadiness = Math.min(0.9, Number((msgCount * 0.1).toFixed(2)));
+              setConsultationReadiness(estimatedReadiness);
+              if (estimatedReadiness >= 0.85) {
+                  setIsConsultationReady(true);
+                  setIsSummaryHighlighted(true);
+              }
+          } else {
+              // AI側が選択肢を出していないオープンな質問時のみ補助HINT APIを実行
+              setSuggestionsVisible(false);
+              isSuggestingRef.current = true; // 案X: ブロック開始
+              const recentMessages = currentMessages.slice(-4);
+              
+              generateSuggestions(recentMessages)
+                .then(resp => {
+                    const fetchedSuggestions = resp && resp.suggestions && resp.suggestions.length > 0 ? resp.suggestions : [];
+                    const score = resp.readinessScore || 0;
+                    setConsultationReadiness(score);
+                    
+                    if (fetchedSuggestions.length > 0) {
+                        const merged = mergeSuggestionsByPhase(fetchedSuggestions, score);
+                        setBaseSuggestions(merged);
+                        setSuggestions(merged);
+                        setSuggestionsVisible(true);
+                    }
+                    
+                    if (score >= 0.85) {
+                        setIsConsultationReady(true);
+                        setIsSummaryHighlighted(true);
+                    }
+                })
+                .catch(() => {
+                    // エラー時は非表示を維持
+                })
+                .finally(() => {
+                    isSuggestingRef.current = false; // 案X: ブロック解除
+                });
+          }
       }
   };
 
@@ -471,6 +679,33 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
             if (!stream) throw new Error("Connection failed: No stream returned");
             
             let aiResponseText = '';
+            let rafId: number | null = null;
+            let lastCommittedText = '';
+
+            const flushTextUpdate = () => {
+                if (aiResponseText !== lastCommittedText) {
+                    lastCommittedText = aiResponseText;
+                    setMessages(prev => {
+                        if (prev.length === 0) return prev;
+                        const lastIndex = prev.length - 1;
+                        const lastMsg = prev[lastIndex];
+                        if (lastMsg && lastMsg.author === MessageAuthor.AI) {
+                            const updated = [...prev];
+                            updated[lastIndex] = { ...lastMsg, text: aiResponseText };
+                            return updated;
+                        }
+                        return prev;
+                    });
+                }
+                rafId = null;
+            };
+
+            const scheduleTextUpdate = () => {
+                if (rafId === null) {
+                    rafId = requestAnimationFrame(flushTextUpdate);
+                }
+            };
+
             const reader = stream.getReader();
             
             while (true) {
@@ -479,17 +714,14 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 if (value.error) throw new Error(value.error.message);
                 if (value.text) {
                     aiResponseText += value.text;
-                    setMessages(prev => {
-                        const updated = [...prev];
-                        const lastMsg = updated[updated.length - 1];
-                        // Ensure we are updating the AI message
-                        if (lastMsg.author === MessageAuthor.AI) {
-                            lastMsg.text = aiResponseText;
-                        }
-                        return updated;
-                    });
+                    scheduleTextUpdate();
                 }
             }
+            
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+            flushTextUpdate(); // 完了時に確実に最新テキストをフラッシュ
             
             if (!aiResponseText) throw new Error("Empty response received");
             await finalizeAiTurn([...history, { author: MessageAuthor.AI, text: aiResponseText }]);
@@ -502,6 +734,33 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 if (!mockStream) throw new Error("Mock stream unavailable");
                 
                 let aiResponseText = '';
+                let mockRafId: number | null = null;
+                let lastCommittedMockText = '';
+
+                const flushMockTextUpdate = () => {
+                    if (aiResponseText !== lastCommittedMockText) {
+                        lastCommittedMockText = aiResponseText;
+                        setMessages(prev => {
+                            if (prev.length === 0) return prev;
+                            const lastIndex = prev.length - 1;
+                            const lastMsg = prev[lastIndex];
+                            if (lastMsg && lastMsg.author === MessageAuthor.AI) {
+                                const updated = [...prev];
+                                updated[lastIndex] = { ...lastMsg, text: aiResponseText };
+                                return updated;
+                            }
+                            return prev;
+                        });
+                    }
+                    mockRafId = null;
+                };
+
+                const scheduleMockTextUpdate = () => {
+                    if (mockRafId === null) {
+                        mockRafId = requestAnimationFrame(flushMockTextUpdate);
+                    }
+                };
+
                 const reader = mockStream.getReader();
                 
                 while (true) {
@@ -509,16 +768,15 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                     if (done) break;
                     if (value.text) {
                         aiResponseText += value.text;
-                        setMessages(prev => {
-                            const updated = [...prev];
-                            const lastMsg = updated[updated.length - 1];
-                            if (lastMsg.author === MessageAuthor.AI) {
-                                lastMsg.text = aiResponseText;
-                            }
-                            return updated;
-                        });
+                        scheduleMockTextUpdate();
                     }
                 }
+
+                if (mockRafId !== null) {
+                    cancelAnimationFrame(mockRafId);
+                }
+                flushMockTextUpdate();
+
                 await finalizeAiTurn([...history, { author: MessageAuthor.AI, text: aiResponseText }]);
                 // Mockフォールバック成功時はエラーボックスを見せず、警告のみ
                 console.warn("Service is currently in fallback mode.");
@@ -535,6 +793,21 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
 
     const handleSendMessage = async (text: string) => {
         if (!text.trim() || isLoading) return;
+
+        // Level 1 最適化: 送信時に未完了のHINT通信があれば即座にAbort破棄
+        if (suggestAbortControllerRef.current) {
+            suggestAbortControllerRef.current.abort();
+            suggestAbortControllerRef.current = null;
+            isSuggestingRef.current = false;
+        }
+
+        // ゆらぎステートのリーク完全防止：10文字以上の自由入力時（選択肢応答除く）に今回計測値のみを引き渡し、即座にリセット
+        const trimmedMsg = text.trim();
+        const measuredFluency = latestFluencyRef.current || typingFluency;
+        const turnFluency = (trimmedMsg.length >= 10 && !/^[1-5①-⑤1️⃣2️⃣3️⃣]$/.test(trimmedMsg)) ? measuredFluency : undefined;
+        latestFluencyRef.current = undefined;
+        setTypingFluency(undefined);
+
         setInputClearSignal(prev => prev + 1);
         lastApiDraftRef.current = ''; // 意図的な送信時にキャッシュをリセット
         
@@ -590,8 +863,8 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
             return;
         }
         
-        // Normal chat flow
-        await executeAiTurn(newHistory);
+        // Normal chat flow (今回計測したゆらぎ値のみを明示的に渡す)
+        await executeAiTurn(newHistory, { ...userProfile, typingFluency: turnFluency });
     };
 
     const handleRetry = () => {
@@ -779,6 +1052,7 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 setView('chatting'); 
                 setOnboardingStep(6); 
                 setIsConsultationReady(c.messages.length >= 4);
+                restoreSuggestionsFromHistory(c.messages);
             }} 
             userId={userId} 
             nickname={nickname} 
@@ -853,7 +1127,7 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                     </div>
                   )}
 
-                  <ChatInput onSubmit={handleSendMessage} isLoading={isLoading} isEditing={false} initialText="" clearSignal={inputClearSignal} onCancelEdit={() => {}} onStateChange={handleInputStateChange} />
+                  <ChatInput onSubmit={handleSendMessage} isLoading={isLoading} isEditing={false} initialText="" clearSignal={inputClearSignal} onCancelEdit={() => {}} onStateChange={handleInputStateChange} aiName={aiName} aiType={aiType} />
                   {onboardingStep >= 6 && <SuggestionChips suggestions={suggestions} onSuggestionClick={handleSendMessage} isVisible={suggestionsVisible && !hasError} />}
                   {onboardingStep >= 6 && <ActionFooter isReady={isConsultationReady} onSummarize={handleGenerateSummary} onInterrupt={() => setIsInterruptModalOpen(true)} isHighlighted={isSummaryHighlighted} />}
               </div>

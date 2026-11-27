@@ -1,21 +1,21 @@
 
 // constants.ts
-// v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
-export const APP_VERSION = "6.75";
+// v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+export const APP_VERSION = "7.11";
 
 /**
  * AI Service Configuration
  * 最新のAI Studioガイドラインに基づき、性能・安定性のバランスが取れたモデルを採用
  */
 export const AI_CONFIG = {
-    // 対話用: 高速かつ高精度 (Gemini 3.5 Flash)
-    CHAT_MODEL: 'gemini-3.5-flash',
-    // 分析用: 高度な推論 (Gemini 3.1 Pro Preview)
-    ANALYSIS_MODEL: 'gemini-3.1-pro-preview',
-    // 補助・要約用: 低遅延・低コスト (Gemini 3.1 Flash Lite)
+    // 対話用: Gemini 4 Hydrogen (ThinkingLevel対応)
+    CHAT_MODEL: 'gemini-4-hydrogen',
+    // 分析用: Gemini 4 Hydrogen
+    ANALYSIS_MODEL: 'gemini-4-hydrogen',
+    // 補助・フォールバック用: 低遅延モデル (Gemini 3.1 Flash Lite)
     LITE_MODEL: 'gemini-3.1-flash-lite',
-    // ストリーミング接続のタイムアウト（ミリ秒）
-    STREAM_TIMEOUT: 60000,
+    // ストリーミング接続およびチャンク待機タイムアウト（ミリ秒）
+    STREAM_TIMEOUT: 12000,
 };
 
 // Feature Toggles (機能の有効/無効の切り替えスイッチ。本番環境への移行時に使用)

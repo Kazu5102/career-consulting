@@ -1,5 +1,5 @@
 
-// types.ts - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
+// types.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import type React from 'react';
 
 export const STORAGE_VERSION = 2;
@@ -93,6 +93,14 @@ export interface AIAssistant {
   nameOptions: string[];
   description: string;
   avatarComponent: React.ReactElement;
+  imageUrl?: string;
+  avatarImages?: {
+    neutral: string;
+    happy?: string;
+    thinking?: string;
+    curious?: string;
+    reassure?: string;
+  };
 }
 
 export interface ChartDataPoint {

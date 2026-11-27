@@ -1,5 +1,5 @@
 
-// views/UserSelectionView.tsx - v5.66 - 2026-05-04 - UX: AI-turn suggestion guard & thought-provoking hint logic
+// views/UserSelectionView.tsx - v6.85 - 2026-08-09 - 二重更新履歴管理システムの導入（案1）
 import React, { useState, useEffect } from 'react';
 import { StoredConversation, UserInfo } from '../types';
 import * as userService from '../services/userService';

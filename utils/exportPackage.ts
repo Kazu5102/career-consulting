@@ -1,8 +1,8 @@
 
-// utils/exportPackage.ts - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// utils/exportPackage.ts - v6.91 - 2026-11-05 - 案A: スタンドアロンHTMLのDOM型XSS防御（escapeHtmlサニタイズ適用）
 import { encryptData } from './cryptoUtils';
 
-export const VERSION = "6.59";
+export const VERSION = "6.91";
 
 export async function generateSecureHtmlPackage(data: any, password: string): Promise<string> {
   const encryptedPayload = await encryptData(JSON.stringify(data), password);
@@ -107,19 +107,29 @@ export async function generateSecureHtmlPackage(data: any, password: string): Pr
             }
         });
 
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
         function renderData(data) {
             const summaryCont = document.getElementById('summary-container');
             const historyCont = document.getElementById('history-container');
             
             // Render Summary
             const summaryObj = typeof data.summary === 'string' ? JSON.parse(data.summary) : data.summary;
-            summaryCont.innerHTML = \`<div class="bg-amber-50 p-6 rounded-2xl border border-amber-200">\${summaryObj.user_summary || data.summary}</div>\`;
+            summaryCont.innerHTML = \`<div class="bg-amber-50 p-6 rounded-2xl border border-amber-200">\${escapeHtml(summaryObj.user_summary || data.summary)}</div>\`;
             
             // Render History
             data.chatHistory.forEach(msg => {
                 const div = document.createElement('div');
                 div.className = \`p-4 rounded-2xl \${msg.author === 'user' ? 'bg-sky-50 ml-10' : 'bg-slate-100 mr-10'}\`;
-                div.innerHTML = \`<span class="text-[9px] font-black uppercase opacity-40 block mb-1">\${msg.author}</span><p class="text-sm">\${msg.text}</p>\`;
+                div.innerHTML = \`<span class="text-[9px] font-black uppercase opacity-40 block mb-1">\${escapeHtml(msg.author)}</span><p class="text-sm">\${escapeHtml(msg.text)}</p>\`;
                 historyCont.appendChild(div);
             });
         }
@@ -254,6 +264,16 @@ export async function generateSecureBackupHtmlPackage(data: any, password: strin
             }
         });
 
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
         function renderData(storedData) {
             // storedData structure: { version, data: StoredConversation[], userInfo: UserInfo, analysisHistory: any[] }
             const nickname = storedData.userInfo?.nickname || "不明なユーザー";
@@ -282,9 +302,9 @@ export async function generateSecureBackupHtmlPackage(data: any, password: strin
                 header.className = "w-full text-left p-5 flex items-center justify-between hover:bg-slate-700/50 transition-colors focus:outline-none";
                 header.innerHTML = \`
                     <div class="pr-4">
-                        <span class="text-[9px] font-black text-sky-400 bg-sky-900/50 px-2.5 py-1 rounded-full uppercase tracking-widest">\${conv.model || "AI"}</span>
-                        <h4 class="text-base font-bold text-white mt-2 leading-snug">\${conv.title || "無題の対話セッション"}</h4>
-                        <p class="text-xs text-slate-400 mt-1">更新日時: \${dateStr}</p>
+                        <span class="text-[9px] font-black text-sky-400 bg-sky-900/50 px-2.5 py-1 rounded-full uppercase tracking-widest">\${escapeHtml(conv.model || "AI")}</span>
+                        <h4 class="text-base font-bold text-white mt-2 leading-snug">\${escapeHtml(conv.title || "無題の対話セッション")}</h4>
+                        <p class="text-xs text-slate-400 mt-1">更新日時: \${escapeHtml(dateStr)}</p>
                     </div>
                     <div class="text-slate-400 text-xl font-bold flex items-center shrink-0">
                         <svg id="icon-\${index}" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -306,14 +326,14 @@ export async function generateSecureBackupHtmlPackage(data: any, password: strin
                         summaryHtml = \`
                             <div class="p-5 bg-amber-950/20 border border-amber-900/40 text-amber-200 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap">
                                 <span class="text-[10px] font-black text-amber-500 uppercase tracking-widest block mb-1">📋 相談セッション要約・アドバイス</span>
-                                \${userSum}
+                                \${escapeHtml(userSum)}
                             </div>
                         \`;
                     } catch(e) {
                         summaryHtml = \`
                             <div class="p-5 bg-amber-950/20 border border-amber-900/40 text-amber-200 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap">
                                 <span class="text-[10px] font-black text-amber-500 uppercase tracking-widest block mb-1">📋 相談セッション要約・アドバイス</span>
-                                \${conv.summary}
+                                \${escapeHtml(conv.summary)}
                             </div>
                         \`;
                     }
@@ -330,10 +350,10 @@ export async function generateSecureBackupHtmlPackage(data: any, password: strin
                         messagesHtml += \`
                             <div class="p-4 rounded-2xl space-y-1 \${bgClass}">
                                 <div class="flex items-center justify-between text-[10px] font-black tracking-wide uppercase opacity-55">
-                                    <span>\${authorLabel}</span>
-                                    <span>\${msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('ja-JP') : ''}</span>
+                                    <span>\${escapeHtml(authorLabel)}</span>
+                                    <span>\${msg.timestamp ? escapeHtml(new Date(msg.timestamp).toLocaleTimeString('ja-JP')) : ''}</span>
                                 </div>
-                                <div class="text-sm leading-relaxed whitespace-pre-wrap">\${msg.text || msg.content || ""}</div>
+                                <div class="text-sm leading-relaxed whitespace-pre-wrap">\${escapeHtml(msg.text || msg.content || "")}</div>
                             </div>
                         \`;
                     });
@@ -678,11 +698,11 @@ export async function generateSecureSystemBackupHtmlPackage(data: any, password:
                         
                         messagesHtml += \`
                             <div class="p-3.5 rounded-xl space-y-1 \${bgClass}">
-                                <div class="flex items-center justify-between text-[9px] font-black tracking-wide uppercase opacity-55">
-                                    <span>\${authorLabel}</span>
-                                    <span>\${msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('ja-JP') : ''}</span>
+                                <div class="flex items-center justify-between text-[10px] font-black tracking-wide uppercase opacity-55">
+                                    <span>\${escapeHtml(authorLabel)}</span>
+                                    <span>\${msg.timestamp ? escapeHtml(new Date(msg.timestamp).toLocaleTimeString('ja-JP')) : ''}</span>
                                 </div>
-                                <div class="text-xs leading-relaxed whitespace-pre-wrap">\${msg.text || msg.content || ""}</div>
+                                <div class="text-xs leading-relaxed whitespace-pre-wrap">\${escapeHtml(msg.text || msg.content || "")}</div>
                             </div>
                         \`;
                     });

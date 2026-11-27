@@ -1,5 +1,5 @@
 
-// services/reportService.ts - v5.91 - 2026-05-17 - Protocol 3.0 Security Verified
+// services/reportService.ts - v6.91 - 2026-11-05 - 案A: スタンドアロンHTMLのDOM型XSS防御とPBKDF2デュアル復号（100,000回/100回）完全後方互換対応
 import { encryptData } from './cryptoService';
 import { StoredConversation, AnalysisHistoryEntry, TrajectoryAnalysisData, SkillMatchingResult } from '../types';
 import { marked } from 'marked';
@@ -72,6 +72,16 @@ export const generateReport = async (data: ReportData, password: string): Promis
     <script>
         const encryptedData = '${encryptedData}';
         
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
         function hexToBytes(hex) {
             const bytes = new Uint8Array(hex.length / 2);
             for (let i = 0; i < hex.length; i += 2) {
@@ -90,9 +100,18 @@ export const generateReport = async (data: ReportData, password: string): Promis
                 const data = hexToBytes(parts[2]);
 
                 const keyMaterial = await window.crypto.subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveKey']);
-                const key = await window.crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 100, hash: 'SHA-256' }, keyMaterial, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
-                const decrypted = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
-                return new TextDecoder().decode(decrypted);
+                
+                // 案A: 100,000回（最新OWASP標準）をまず試行し、失敗した場合は旧仕様の100回でフォールバック（完全後方互換）
+                for (const iterations of [100000, 100]) {
+                    try {
+                        const key = await window.crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, keyMaterial, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+                        const decrypted = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+                        return new TextDecoder().decode(decrypted);
+                    } catch (iterErr) {
+                        // 次のイテレーション設定で再試行
+                    }
+                }
+                return null;
             } catch (error) {
                 console.error('Decryption error:', error);
                 return null;

@@ -1,8 +1,18 @@
 
-// views/AdminView.tsx - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
+// views/AdminView.tsx - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';
+
+const extractSafeSummaryPreview = (rawSummary: string): string => {
+    if (!rawSummary) return '';
+    try {
+        const parsed = JSON.parse(rawSummary);
+        return parsed?.user_summary || rawSummary;
+    } catch {
+        return rawSummary;
+    }
+};
 import { demoPatternA, demoPatternB } from '../data/demoMockData';
 import * as userService from '../services/userService';
 import * as conversationService from '../services/conversationService';
@@ -19,6 +29,8 @@ import DataManagementModal from '../components/DataManagementModal';
 import SecuritySettingsModal from '../components/SecuritySettingsModal';
 import AnalysisDisplay from '../components/AnalysisDisplay';
 import ConversationDetailModal from '../components/ConversationDetailModal';
+import ChangelogModal from '../components/ChangelogModal';
+
 
 import UserIcon from '../components/icons/UserIcon';
 import TrajectoryIcon from '../components/icons/TrajectoryIcon';
@@ -191,6 +203,7 @@ const AdminView: React.FC = () => {
     const [isDataModalOpen, setIsDataModalOpen] = useState(false);
     const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+    const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
     
     // Usage Dashboard State
     const [isUsageModalOpen, setIsUsageModalOpen] = useState(false);
@@ -548,6 +561,7 @@ const AdminView: React.FC = () => {
                     })}
                 </div>
                 <div className="p-4 bg-white border-t space-y-2">
+                    <button onClick={() => setIsChangelogModalOpen(true)} className="w-full flex items-center justify-center gap-3 px-4 py-3 text-xs font-black text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors shadow-sm"><span className="text-sm">📋</span> Changelog (更新履歴)</button>
                     <button onClick={() => setIsDataModalOpen(true)} className="w-full flex items-center justify-center gap-3 px-4 py-3 text-xs font-black text-slate-600 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"><DatabaseIcon className="w-4 h-4" /> Data Manage</button>
                     <button onClick={() => setIsDevLogModalOpen(true)} className="w-full flex items-center justify-center gap-3 px-4 py-3 text-xs font-black text-slate-600 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"><LogIcon className="w-4 h-4" /> System Logs</button>
                     {FEATURES.ENABLE_USAGE_TRACKING && (
@@ -791,7 +805,7 @@ const AdminView: React.FC = () => {
                                                 {selectedUserConversations.map(conv => (
                                                     <button key={conv.id} onClick={() => setSelectedConvForDetail(conv)} className="p-6 bg-slate-50/50 border border-slate-100 rounded-[2rem] hover:bg-white hover:shadow-xl transition-all text-left group active:scale-[0.98]">
                                                         <div className="flex justify-between items-center mb-4"><div className="text-[10px] font-black text-slate-400 font-mono">{new Date(conv.date).toLocaleString()}</div><span className={`text-[8px] font-black px-2 py-0.5 rounded-full border ${conv.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}`}>{conv.status}</span></div>
-                                                        <div className="prose prose-slate prose-sm line-clamp-5 text-slate-600 group-hover:text-slate-800 transition-colors" dangerouslySetInnerHTML={{ __html: marked.parse(JSON.parse(conv.summary).user_summary || conv.summary) }} />
+                                                        <div className="prose prose-slate prose-sm line-clamp-5 text-slate-600 group-hover:text-slate-800 transition-colors" dangerouslySetInnerHTML={{ __html: marked.parse(extractSafeSummaryPreview(conv.summary)) }} />
                                                     </button>
                                                 ))}
                                             </div>
@@ -922,6 +936,7 @@ const AdminView: React.FC = () => {
 
             {selectedUserId && <ShareReportModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} userId={selectedUserId} conversations={selectedUserConversations} analysisCache={null} />}
             {selectedConvForDetail && <ConversationDetailModal conversation={selectedConvForDetail} onClose={() => setSelectedConvForDetail(null)} showHandoverNote={true} />}
+            <ChangelogModal isOpen={isChangelogModalOpen} onClose={() => setIsChangelogModalOpen(false)} />
 
             {/* Toast Notification for Import Success */}
             {importSuccessMessage && (

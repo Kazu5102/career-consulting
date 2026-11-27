@@ -1,6 +1,7 @@
 
-// components/ChatInput.tsx - v4.63 - 2026-04-18 - Dynamic typing pace learning
+// components/ChatInput.tsx - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import React, { useState, useEffect, useRef } from 'react';
+import { AIType } from '../types';
 import SendIcon from './icons/SendIcon';
 import MicrophoneIcon from './icons/MicrophoneIcon';
 import SaveIcon from './icons/SaveIcon';
@@ -13,6 +14,8 @@ interface ChatInputProps {
   initialText: string; 
   clearSignal?: number; // 確実にクリアするための信号
   onCancelEdit: () => void;
+  aiName?: string;
+  aiType?: AIType;
   onStateChange?: (state: { 
     isFocused: boolean; 
     isTyping: boolean; 
@@ -24,10 +27,19 @@ interface ChatInputProps {
 }
 
 const MAX_TEXTAREA_HEIGHT = 128;
-const SILENCE_TIMEOUT = 600; // 通常入力領域（ローカル辞書検索用）
-const DEEP_SILENCE_TIMEOUT_DEFAULT = 2500; // 動的学習の初期値
+const SILENCE_TIMEOUT = 500; // 通常入力領域（ローカル辞書検索・即応判定）
+const TYPING_DECAY_TIMEOUT = 550; // アクティブ打鍵判定の解除待ち
+const DEEP_SILENCE_TIMEOUT_DEFAULT = 2000; // 動的学習の初期値（v7.04 案A: 3.0s -> 2.0s へ最適化）
+const KEYSTROKE_DEDUPE_MS = 30; // keydown/composition/change の同一打鍵重複記録を除外
+const MAX_KEYSTROKE_HISTORY = 24;
 
-const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, initialText, clearSignal = 0, onCancelEdit, onStateChange }) => {
+const IGNORED_KEYS = new Set([
+  'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Escape', 'Tab',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown',
+  'KanjiMode', 'Hiragana', 'Katakana', 'Eisu', 'NonConvert', 'Convert', 'Hankaku', 'Zenkaku'
+]);
+
+const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, initialText, clearSignal = 0, onCancelEdit, aiName, aiType, onStateChange }) => {
   const [text, setText] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [isSilent, setIsSilent] = useState(false);
@@ -41,6 +53,36 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<any>(null);
   const keystrokesRef = useRef<number[]>([]); // 打鍵時間の記録用
+  const isComposingRef = useRef<boolean>(false);
+  const onStateChangeRef = useRef(onStateChange);
+
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  // 打鍵タイムスタンプの記録（IME変換中のkeydown・compositionupdate・onChangeを統合しつつ重複を排除）
+  const recordKeystroke = () => {
+    const now = Date.now();
+    const strokes = keystrokesRef.current;
+    const last = strokes.length > 0 ? strokes[strokes.length - 1] : 0;
+    if (last && now - last < KEYSTROKE_DEDUPE_MS) {
+      return;
+    }
+    strokes.push(now);
+    if (strokes.length > MAX_KEYSTROKE_HISTORY) {
+      strokes.shift();
+    }
+  };
+
+  const bumpTypingActivity = () => {
+    setIsSilent(false);
+    setIsDeepSilent(false);
+    setIsActiveTyping(true);
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      setIsActiveTyping(false);
+    }, TYPING_DECAY_TIMEOUT);
+  };
 
   // 打鍵間隔の平均μと標準偏差σに基づく推敲待機時間の動的計算
   const calculateDynamicTimeout = (): number => {
@@ -50,8 +92,8 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
     const intervals: number[] = [];
     for (let i = 1; i < strokes.length; i++) {
        const diff = strokes[i] - strokes[i-1];
-       // 1.5秒以上の極端な停止は「推敲」とみなし学習データ（通常タイピング速度）から除外
-       if (diff < 1500) intervals.push(diff);
+       // 1.8秒以上の極端な停止は「推敲」とみなし通常タイピング速度から除外
+       if (diff >= KEYSTROKE_DEDUPE_MS && diff < 1800) intervals.push(diff);
     }
 
     if (intervals.length < 2) return DEEP_SILENCE_TIMEOUT_DEFAULT;
@@ -60,17 +102,18 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
     const variance = intervals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / intervals.length;
     const stdDev = Math.sqrt(variance);
 
-    // 推敲係数β: 平均 + (標準偏差 * 3)。最低1.5秒、最大4.0秒に丸める
+    // 推敲係数β: 平均 + (標準偏差 * 3)。下限1.5秒・上限2.8秒へ最適化（v7.04 案A）
     const dynamicTimeout = mean + (stdDev * 3);
-    return Math.min(Math.max(dynamicTimeout, 1500), 4000);
+    return Math.min(Math.max(dynamicTimeout, 1500), 2800);
   };
 
-  // clearSignalが更新されたら問答無用でクリア
+  // clearSignalが更新されたら問答無用でテキストと打鍵履歴をクリア
   useEffect(() => {
     setText('');
     setIsActiveTyping(false);
     setIsSilent(false);
     setIsDeepSilent(false);
+    keystrokesRef.current = [];
   }, [clearSignal]);
 
   // 編集開始時などの同期
@@ -117,7 +160,7 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
     const intervals: number[] = [];
     for (let i = 1; i < strokes.length; i++) {
        const diff = strokes[i] - strokes[i-1];
-       if (diff < 1500) intervals.push(diff);
+       if (diff >= KEYSTROKE_DEDUPE_MS && diff < 1800) intervals.push(diff);
     }
 
     if (intervals.length < 2) return undefined;
@@ -129,9 +172,9 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
     return { mean, stdDev };
   };
 
-  // 状態の外部通知
+  // 状態の外部通知（onStateChangeRef経由で不要な再発火を防止）
   useEffect(() => {
-    onStateChange?.({
+    onStateChangeRef.current?.({
       isFocused,
       isTyping: isActiveTyping || isListening, 
       isSilent,
@@ -139,7 +182,7 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
       currentDraft: text,
       fluency: getFluencyStats()
     });
-  }, [isFocused, isActiveTyping, isListening, isSilent, isDeepSilent, text, onStateChange]);
+  }, [isFocused, isActiveTyping, isListening, isSilent, isDeepSilent, text]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -154,20 +197,21 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setText(val);
-    setIsSilent(false);
-    setIsDeepSilent(false);
-    
-    // 打鍵タイムスタンプを記録（直近15回まで）
-    keystrokesRef.current.push(Date.now());
-    if (keystrokesRef.current.length > 15) {
-        keystrokesRef.current.shift();
-    }
+    recordKeystroke();
+    bumpTypingActivity();
+  };
 
-    setIsActiveTyping(true);
-    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = setTimeout(() => {
-        setIsActiveTyping(false);
-    }, 800);
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionUpdate = () => {
+    recordKeystroke();
+    bumpTypingActivity();
+  };
+
+  const handleCompositionEnd = () => {
+    isComposingRef.current = false;
   };
 
   const handleMicClick = () => {
@@ -239,18 +283,40 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
     const trimmedText = text.trim();
     if (!trimmedText || isLoading) return;
     onSubmit(trimmedText);
-    // 内部でも念の為クリア
+    // 内部でも念の為クリア（次ターンの打鍵解析へ前ターンの履歴を持ち越さない）
     setText('');
     setIsActiveTyping(false);
     setIsSilent(false);
     setIsDeepSilent(false);
+    keystrokesRef.current = [];
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
+      if (isComposingRef.current || (e.nativeEvent as any)?.isComposing) {
+        recordKeystroke();
+        bumpTypingActivity();
+        return;
+      }
       e.preventDefault();
       handleTextSubmit();
+      return;
     }
+
+    // 日本語IME変換中（Process等）を含む実打鍵を計測（キーリピート・装飾キーのみ除外）
+    if (!e.repeat && !IGNORED_KEYS.has(e.key)) {
+      recordKeystroke();
+      bumpTypingActivity();
+    }
+  };
+
+  const getLoadingPlaceholder = () => {
+    if (aiType === 'dog') {
+      const dogLabel = aiName || 'わんこ';
+      return `${dogLabel}がお返事を考えているワン...`;
+    }
+    const humanLabel = aiName || 'パートナー';
+    return `${humanLabel}が書き込み中です...`;
   };
 
   return (
@@ -268,13 +334,16 @@ const ChatInput: React.FC<ChatInputProps> = ({ onSubmit, isLoading, isEditing, i
           ref={textareaRef}
           value={text}
           onChange={handleTextChange}
+          onCompositionStart={handleCompositionStart}
+          onCompositionUpdate={handleCompositionUpdate}
+          onCompositionEnd={handleCompositionEnd}
           onFocus={() => setIsFocused(true)}
           onBlur={() => {
             setIsFocused(false);
             setIsSilent(false);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={isLoading ? "AIが応答中です..." : isListening ? "お話しください..." : isEditing ? "メッセージを編集..." : "メッセージを入力してください..."}
+          placeholder={isLoading ? getLoadingPlaceholder() : isListening ? "お話しください..." : isEditing ? "メッセージを編集..." : "メッセージを入力してください..."}
           disabled={isLoading || isListening}
           className="flex-1 w-full px-4 py-3 bg-slate-100 rounded-2xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition duration-200 resize-none"
           rows={1}

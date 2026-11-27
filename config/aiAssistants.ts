@@ -1,11 +1,11 @@
 
-// config/aiAssistants.ts - v6.59 - 2026-06-30 - 詳細仕様書(SYSTEM_SPECIFICATION.md)とAI認識用の開発指示(AGENTS.md)を統合した同期更新・品質管理プロトコル(案A)の実装
+// config/aiAssistants.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import React from 'react';
 import { AIAssistant } from '../types';
 import { 
-  FemaleAvatar1, MaleAvatar1, FemaleAvatar2, MaleAvatar2, FemaleAvatar3, MaleAvatar3,
-  ShibaAvatar, PoodleAvatar, CorgiAvatar, RetrieverAvatar, HuskyAvatar, PugAvatar,
-  KotetsuAvatar
+  BanImageAvatar, BAN_AVATAR_IMAGES, MinaImageAvatar, MINA_AVATAR_IMAGES, FemaleAvatar2, MaleAvatar2, FemaleAvatar3, MaleAvatar3,
+  MochiImageAvatar, MOCHI_AVATAR_IMAGES, CocoImageAvatar, COCO_AVATAR_IMAGES, SoraImageAvatar, SORA_AVATAR_IMAGES, LeoImageAvatar, LEO_AVATAR_IMAGES, HuskyAvatar, PugAvatar,
+  KotetsuImageAvatar, KOTETSU_AVATAR_IMAGES
 } from '../components/AIAvatar';
 
 export const ASSISTANTS: AIAssistant[] = [
@@ -13,18 +13,22 @@ export const ASSISTANTS: AIAssistant[] = [
   { 
     id: 'human_female_1',
     type: 'human', 
-    title: "シニア・ストラテジスト",
-    nameOptions: ['サクラ', 'ミズキ', 'アカリ', 'サオリ'],
-    description: "冷静沈着な分析力を持ち、キャリアの構造的課題を解き明かす戦略的パートナーです。",
-    avatarComponent: React.createElement(FemaleAvatar1)
+    title: "エンパシー・ナビゲーター",
+    nameOptions: ['MINA'],
+    description: "温かな傾聴力と柔らかな視点であなたの想いに寄り添い、心地よく本音を引き出すキャリアパートナーです。",
+    avatarComponent: React.createElement(MinaImageAvatar),
+    imageUrl: MINA_AVATAR_IMAGES.neutral,
+    avatarImages: MINA_AVATAR_IMAGES,
   },
   { 
     id: 'human_male_1',
     type: 'human', 
     title: "インサイト・アーキテクト",
-    nameOptions: ['カイト', 'タイガ', 'ソウタ', 'ハヤト'],
+    nameOptions: ['BAN'],
     description: "あなたの内なる声と言語化されない強みを繋ぎ合わせ、新しいキャリアの設計図を描きます。",
-    avatarComponent: React.createElement(MaleAvatar1)
+    avatarComponent: React.createElement(BanImageAvatar),
+    imageUrl: BAN_AVATAR_IMAGES.neutral,
+    avatarImages: BAN_AVATAR_IMAGES,
   },
   { 
     id: 'human_female_2',
@@ -62,34 +66,42 @@ export const ASSISTANTS: AIAssistant[] = [
   {
     id: 'dog_shiba_1',
     type: 'dog',
-    title: "相談わんこ (柴犬)",
-    nameOptions: ['ポチ', 'ハチ', 'コタロウ'],
-    description: "元気いっぱい！ポジティブな対話であなたを励まします。",
-    avatarComponent: React.createElement(ShibaAvatar)
+    title: "相談わんこ (モチ)",
+    nameOptions: ['モチ'],
+    description: "チェックのバンダナが似合う、元気いっぱいの柴犬。あたたかな笑顔とポジティブな対話であなたを力強く励まします。",
+    avatarComponent: React.createElement(MochiImageAvatar),
+    imageUrl: MOCHI_AVATAR_IMAGES.neutral,
+    avatarImages: MOCHI_AVATAR_IMAGES,
   },
   {
     id: 'dog_poodle_1',
     type: 'dog',
-    title: "相談わんこ (プードル)",
-    nameOptions: ['ココ', 'モモ', 'マロン'],
-    description: "優しく寄り添い、あなたのペースで話を聞きます。",
-    avatarComponent: React.createElement(PoodleAvatar)
+    title: "相談わんこ (ココ)",
+    nameOptions: ['ココ'],
+    description: "大きなピンクリボンがチャームポイントのトイプードル。ふわっと優しい笑顔と軽やかな傾聴で、あなたの気持ちを丁寧に受け止めます。",
+    avatarComponent: React.createElement(CocoImageAvatar),
+    imageUrl: COCO_AVATAR_IMAGES.neutral,
+    avatarImages: COCO_AVATAR_IMAGES,
   },
   {
     id: 'dog_corgi_1',
     type: 'dog',
-    title: "相談わんこ (コーギー)",
-    nameOptions: ['チャチャ', 'レオ', 'ソラ'],
-    description: "短い足で一生懸命！あなたの悩みに全力で向き合います。",
-    avatarComponent: React.createElement(CorgiAvatar)
+    title: "相談わんこ (ソラ)",
+    nameOptions: ['ソラ'],
+    description: "チェックのマフラーがお気に入りのミニチュア・シュナウザー。あなたの気持ちに明るく寄り添い、前向きな一歩を応援します。",
+    avatarComponent: React.createElement(SoraImageAvatar),
+    imageUrl: SORA_AVATAR_IMAGES.neutral,
+    avatarImages: SORA_AVATAR_IMAGES,
   },
   {
     id: 'dog_retriever_1',
     type: 'dog',
-    title: "相談わんこ (レトリバー)",
-    nameOptions: ['マックス', 'ラッキー', 'リク'],
-    description: "賢く穏やかに。あなたのどんな話も優しく受け止めます。",
-    avatarComponent: React.createElement(RetrieverAvatar)
+    title: "相談わんこ (レオ)",
+    nameOptions: ['レオ'],
+    description: "チェックのマフラーとアーガイル柄ニットが似合うゴールデンレトリバー。知的で穏やかな包容力で、あなたのどんな話も優しく受け止めます。",
+    avatarComponent: React.createElement(LeoImageAvatar),
+    imageUrl: LEO_AVATAR_IMAGES.neutral,
+    avatarImages: LEO_AVATAR_IMAGES,
   },
   {
     id: 'dog_husky_1',
@@ -113,6 +125,8 @@ export const ASSISTANTS: AIAssistant[] = [
     title: "相談わんこ (虎徹)",
     nameOptions: ['虎徹'],
     description: "ちわわ＋プードルのMIX犬（チワプー）。最高レベルの寄り添い力で、あなたの心に優しく深く、ずっと寄り添い続けます。",
-    avatarComponent: React.createElement(KotetsuAvatar)
+    avatarComponent: React.createElement(KotetsuImageAvatar),
+    imageUrl: KOTETSU_AVATAR_IMAGES.neutral,
+    avatarImages: KOTETSU_AVATAR_IMAGES,
   },
 ];

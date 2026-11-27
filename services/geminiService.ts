@@ -1,18 +1,47 @@
 
-// services/geminiService.ts - v6.60 - 2026-07-02 - Model Upgrade
+// services/geminiService.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile, FactSummaryData } from '../types';
 import * as directMockService from './mockGeminiService';
 
 const PROXY_API_ENDPOINT = '/api/gemini-proxy';
+const STREAM_CHUNK_TIMEOUT_MS = 12000;
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
-async function fetchFromProxy(action: string, payload: any, isStreaming: boolean = false, timeout: number = 20000, maxRetries: number = 2): Promise<any> {
+const readChunkWithTimeout = async (reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number = STREAM_CHUNK_TIMEOUT_MS): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+        return await Promise.race([
+            reader.read(),
+            new Promise<ReadableStreamReadResult<Uint8Array>>((_, reject) => {
+                timer = setTimeout(() => {
+                    try { reader.cancel(); } catch {}
+                    reject(new Error(`STREAM_IDLE_TIMEOUT_${timeoutMs}ms`));
+                }, timeoutMs);
+            })
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+};
+
+async function fetchFromProxy(action: string, payload: any, isStreaming: boolean = false, timeout: number = 20000, maxRetries: number = 2, externalSignal?: AbortSignal): Promise<any> {
     let attempt = 0;
     while (attempt < maxRetries) {
         attempt++;
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+        const onExternalAbort = () => {
+            controller.abort();
+        };
+        if (externalSignal) {
+            if (externalSignal.aborted) {
+                controller.abort();
+            } else {
+                externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+            }
+        }
 
         try {
             const response = await fetch(PROXY_API_ENDPOINT, {
@@ -23,6 +52,7 @@ async function fetchFromProxy(action: string, payload: any, isStreaming: boolean
             });
         
             clearTimeout(timeoutId);
+            if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
 
             if (!response.ok) {
                 if (response.status === 429 || response.status >= 500) {
@@ -36,12 +66,18 @@ async function fetchFromProxy(action: string, payload: any, isStreaming: boolean
             return await response.json();
         } catch (error: any) {
             clearTimeout(timeoutId);
+            if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
             
+            // 外部からの明示的キャンセル時はリトライせず即時中断
+            if (externalSignal?.aborted) {
+                throw error;
+            }
+
             const isRetryTarget = error.message && error.message.includes('RETRY_TARGET_');
             const isAbort = error instanceof DOMException && error.name === 'AbortError';
 
             if (attempt < maxRetries && (isRetryTarget || isAbort)) {
-                await delay(2000 * attempt);
+                await delay(1200 * attempt);
                 continue;
             }
             throw error;
@@ -51,7 +87,7 @@ async function fetchFromProxy(action: string, payload: any, isStreaming: boolean
 
 // Helper to fetch stream and accumulate text until done
 async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promise<any> {
-    const response = await fetchFromProxy(action, payload, true, 60000);
+    const response = await fetchFromProxy(action, payload, true, 35000, 1);
     
     if (!response.body) throw new Error("No response body");
     const reader = response.body.getReader();
@@ -59,30 +95,44 @@ async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promi
     let fullText = '';
     let buffer = '';
 
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n\n');
-        buffer = lines.pop() || '';
+    const processBlocks = (blocks: string[]): boolean => {
+        for (const block of blocks) {
+            const trimmed = block.trim();
+            if (!trimmed) continue;
+            for (const subLine of trimmed.split(/\r?\n/)) {
+                const line = subLine.trim();
+                if (!line.startsWith('data: ')) continue;
+                const dataStr = line.slice(6).trim();
+                if (dataStr === '[DONE]') return true;
 
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('data: ')) {
-                const dataStr = trimmed.slice(6);
-                if (dataStr === '[DONE]') break;
-                
                 try {
                     const data = JSON.parse(dataStr);
                     if (data.error) throw new Error(data.error);
                     if (data.text) fullText += data.text;
                 } catch (parseError: any) {
-                    if (parseError.message && parseError.message.includes('RETRY_TARGET')) throw parseError;
-                    continue; 
+                    if (parseError.message && (parseError.message.includes('RETRY_TARGET') || !parseError.message.includes('JSON'))) {
+                        throw parseError;
+                    }
                 }
             }
         }
+        return false;
+    };
+
+    while (true) {
+        const { done, value } = await readChunkWithTimeout(reader, 25000);
+        if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+                processBlocks(buffer.split(/\r?\n\r?\n/));
+            }
+            break;
+        }
+        
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() || '';
+        if (processBlocks(blocks)) break;
     }
     
     try {
@@ -97,7 +147,8 @@ async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promi
 
 export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<ReadableStream<StreamUpdate> | null> => {
     try {
-        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 60000);
+        // 初回接続は12秒・1試行に最適化（サーバー側フォールバック＋即モック切替で無期限待機を根絶）
+        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 12000, 1);
         const rawStream = response.body;
         if (!rawStream) return null;
 
@@ -105,38 +156,55 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
         const decoder = new TextDecoder();
         let buffer = '';
 
+        const enqueueBlocks = (blocks: string[], controller: ReadableStreamDefaultController<StreamUpdate>): boolean => {
+            for (const block of blocks) {
+                const trimmed = block.trim();
+                if (!trimmed) continue;
+                for (const subLine of trimmed.split(/\r?\n/)) {
+                    const line = subLine.trim();
+                    if (!line.startsWith('data: ')) continue;
+
+                    const jsonStr = line.slice(6).trim();
+                    if (jsonStr === '[DONE]') {
+                        controller.close();
+                        return true;
+                    }
+
+                    try {
+                        const parsed = JSON.parse(jsonStr);
+                        if (parsed.status === 'quota_fallback' && !parsed.text) {
+                            // サーバー側のモデル自動縮退時は本文へノイズを混入せずサイレント継続
+                            continue;
+                        }
+                        if (parsed.text) {
+                            controller.enqueue({ text: parsed.text });
+                        } else if (parsed.error) {
+                            controller.enqueue({ error: { message: parsed.error } });
+                        }
+                    } catch { /* ignore partials */ }
+                }
+            }
+            return false;
+        };
+
         return new ReadableStream({
             async pull(controller) {
                 try {
-                    const { done, value } = await reader.read();
+                    const { done, value } = await readChunkWithTimeout(reader, STREAM_CHUNK_TIMEOUT_MS);
                     if (done) {
+                        buffer += decoder.decode();
+                        if (buffer.trim()) {
+                            const closed = enqueueBlocks(buffer.split(/\r?\n\r?\n/), controller);
+                            if (closed) return;
+                        }
                         controller.close();
                         return;
                     }
 
                     buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n\n');
-                    buffer = lines.pop() || '';
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed.startsWith('data: ')) continue;
-                        
-                        const jsonStr = trimmed.slice(6);
-                        if (jsonStr === '[DONE]') {
-                            controller.close();
-                            return;
-                        }
-
-                        try {
-                            const parsed = JSON.parse(jsonStr);
-                            if (parsed.text) {
-                                controller.enqueue({ text: parsed.text });
-                            } else if (parsed.error) {
-                                controller.enqueue({ error: { message: parsed.error } });
-                            }
-                        } catch (e) { /* ignore partials */ }
-                    }
+                    const blocks = buffer.split(/\r?\n\r?\n/);
+                    buffer = blocks.pop() || '';
+                    enqueueBlocks(blocks, controller);
                 } catch (e: any) {
                     controller.error(e);
                 }
@@ -155,14 +223,15 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
     }
 };
 
-export const checkServerStatus = async (): Promise<{status: string}> => {
+export const checkServerStatus = async (): Promise<{status: string; mode?: string}> => {
     try {
         const response = await fetch(PROXY_API_ENDPOINT, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'healthCheck', payload: {} }),
         });
-        return response.json();
+        if (!response.ok) return { status: 'error' };
+        return await response.json();
     } catch (error) { return { status: 'error' }; }
 };
 
@@ -226,11 +295,21 @@ export const generateSummaryFromText = async (textToAnalyze: string): Promise<st
     }
 };
 
-export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string): Promise<{ suggestions: string[], readinessScore: number }> => {
+export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
     try {
-        return await fetchFromProxy('generateSuggestions', { messages, currentDraft });
-    } catch (e) {
-        return { suggestions: [], readinessScore: 0 };
+        const res = await fetchFromProxy('generateSuggestions', { messages, currentDraft }, false, 15000, 1, signal);
+        if (res && Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+            return {
+                suggestions: res.suggestions,
+                readinessScore: typeof res.readinessScore === 'number' ? res.readinessScore : 0.5
+            };
+        }
+        return await directMockService.generateSuggestions(messages, currentDraft, signal);
+    } catch (e: any) {
+        if (signal?.aborted || (e instanceof DOMException && e.name === 'AbortError')) {
+            throw e; // キャンセル時は呼び出し元で認知させる
+        }
+        return await directMockService.generateSuggestions(messages, currentDraft, signal);
     }
 };
 

@@ -1,19 +1,38 @@
-// services/index.ts - v6.60 - 2026-07-02 - Model Upgrade - Version Sync
+// services/index.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 import * as realService from './geminiService';
 import * as mockService from './mockGeminiService';
 import { trackApiUsage } from './usageTrackingService';
 import type { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-// Environment detection
-const env = (import.meta as any).env || {};
-const isProduction = env.PROD === true;
+// Mutable service reference to allow runtime fallback (デフォルトはリアルサービスを優先試行)
+let activeService: any = realService;
+let isMockActive = false;
 
-// Mutable service reference to allow runtime fallback
-let activeService = isProduction ? realService : mockService;
-let isMockActive = !isProduction;
-
-console.log(`[Service Initialized] Defaulting to ${isProduction ? 'REAL' : 'MOCK'} service.`);
+/**
+ * サーバー接続状態の検証と自動昇格/縮退
+ * realServiceのヘルスチェックを試行し、APIキー疎通可ならREALを維持、未設定・エラー時は安全にMOCKへ縮退
+ */
+export const checkServerStatus = async (): Promise<{status: string; mode?: string}> => {
+    try {
+        const res = await realService.checkServerStatus();
+        if (res && res.status === 'ok' && res.mode !== 'mock') {
+            activeService = realService;
+            isMockActive = false;
+            console.log("✅ [API Connected] Using REAL Gemini Service (Express Proxy).");
+            return { status: 'ok', mode: 'gemini' };
+        }
+        console.warn("⚠️ [API Key Missing or Mock Mode] Falling back cleanly to structured MOCK service.");
+        activeService = mockService;
+        isMockActive = true;
+        return { status: 'ok', mode: 'mock' };
+    } catch (e) {
+        console.warn("⚠️ [Proxy Unavailable] Automatically falling back to MOCK service.", e);
+        activeService = mockService;
+        isMockActive = true;
+        return { status: 'ok', mode: 'mock' }; // アプリを止めず安全にモックで進行
+    }
+};
 
 /**
  * Forces the application to use the Mock Service.
@@ -31,9 +50,6 @@ export const useMockService = () => {
 export const isMockMode = (): boolean => {
     return isMockActive;
 };
-
-// Exported functions delegate to the currently active service
-export const checkServerStatus = (): Promise<{status: string}> => activeService.checkServerStatus();
 
 export const getStreamingChatResponse = (messages: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<ReadableStream<StreamUpdate> | null> => {
     // 概算の入力テキスト量をトラッキング
@@ -77,9 +93,9 @@ export const performSkillMatching = (conversations: StoredConversation[]): Promi
     return activeService.performSkillMatching(conversations);
 };
 
-export const generateSuggestions = (messages: ChatMessage[], currentDraft?: string): Promise<{ suggestions: string[], readinessScore: number }> => {
+export const generateSuggestions = (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
     trackApiUsage(messages.map(m => m.text).join('') + (currentDraft || ''), '');
-    return activeService.generateSuggestions(messages, currentDraft);
+    return activeService.generateSuggestions(messages, currentDraft, signal);
 };
 
 export const generateFactSummary = (conversations: StoredConversation[]): Promise<FactSummaryData> => {

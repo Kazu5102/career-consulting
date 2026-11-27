@@ -1,5 +1,5 @@
 
-// components/SummaryModal.tsx - v6.75 - 2026-07-06 - キャリア自律成熟度フェーズ＆内省バランス指標への刷新と構文エラーの解消
+// components/SummaryModal.tsx - v6.85 - 2026-08-09 - 二重更新履歴管理システムの導入（案1）
 import React, { useState, useEffect, useMemo } from 'react';
 import { marked } from 'marked';
 import ClipboardIcon from './icons/ClipboardIcon';
@@ -74,7 +74,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({
   nickname,
   sessionCount
 }) => {
-  const VERSION = "6.75";
+  const VERSION = "6.79";
   // activeTab state removed to hide pro notes
   const [messageIndex, setMessageIndex] = useState(0);
   const [currentStep, setCurrentStep] = useState<ModalStep>('loading');

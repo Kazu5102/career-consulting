@@ -1,3 +1,4 @@
+// components/ChatWindow.tsx - v6.90 - 2026-11-05 - 案A: requestAnimationFrameによるスクロールリフロー最適化
 import React, { useEffect, useRef } from 'react';
 import { ChatMessage, MessageAuthor } from '../types';
 import MessageBubble from './MessageBubble';
@@ -13,7 +14,10 @@ const ChatWindow: React.FC<ChatWindowProps> = ({ messages, isLoading, onEditMess
 
   useEffect(() => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      const el = scrollRef.current;
+      requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      });
     }
   }, [messages]);
 
@@ -34,7 +38,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({ messages, isLoading, onEditMess
 
         return (
           <MessageBubble
-            key={index}
+            key={`msg-${index}`}
             message={msg}
             isEditable={isEditable}
             onEdit={() => onEditMessage(index)}
