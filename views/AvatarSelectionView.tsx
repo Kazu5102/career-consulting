@@ -1,5 +1,5 @@
 
-// views/AvatarSelectionView.tsx - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+// views/AvatarSelectionView.tsx - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 import React, { useMemo } from 'react';
 import { AIType } from '../types';
 import { ASSISTANTS } from '../config/aiAssistants';
@@ -132,12 +132,14 @@ const AvatarSelectionView: React.FC<AvatarSelectionViewProps> = ({ onSelect, onB
           onClick={() => onSelect({ type: 'dog', avatarKey: selectedAssistants.dog.id })}
           className="flex-1 group flex flex-col items-center bg-white p-8 md:p-12 rounded-[2.5rem] shadow-xl border border-slate-100 transition-all duration-500 hover:shadow-2xl hover:scale-[1.02] hover:border-amber-200 focus:outline-none focus:ring-4 focus:ring-amber-100 text-left animate-in fade-in slide-in-from-right-4 duration-700"
         >
-          <div className={`w-48 h-48 md:w-56 md:h-56 mb-8 rounded-full overflow-hidden border-8 transition-all relative shadow-inner ${
+          <div className={`w-48 h-48 md:w-56 md:h-56 mb-8 rounded-full border-8 transition-all relative shadow-inner ${
+            isKotetsu ? 'overflow-visible' : 'overflow-hidden'
+          } ${
             isImageDog
               ? 'bg-white border-amber-100 group-hover:border-amber-200'
               : 'bg-amber-50 border-amber-50 group-hover:border-amber-100'
           }`}>
-            <div className="absolute inset-0 bg-gradient-to-tr from-amber-500/5 to-transparent"></div>
+            <div className="absolute inset-0 rounded-full overflow-hidden bg-gradient-to-tr from-amber-500/5 to-transparent"></div>
             <div className={`w-full h-full transition-transform duration-700 ${
               isImageDog ? 'scale-100 group-hover:scale-105' : 'transform scale-110 group-hover:scale-125'
             }`}>

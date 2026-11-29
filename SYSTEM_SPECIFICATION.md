@@ -1,5 +1,5 @@
 # システム詳細仕様書：自己完結型AIキャリアカウンセリング・サポートシステム
-**System Specification Document - Version 7.11**
+**System Specification Document - Version 7.13**
 
 ---
 
@@ -838,6 +838,40 @@ AIが「番号でも〜」と案内した際に画面上で番号（`1. 2. 3.`�
 *   通常時: `scale: 1.07, translateX: '1%', translateY: '2%', rotateDeg: 1`
 *   小円時（`isCompact`）: `compactScale: 1.05, compactTranslateX: '0%', compactTranslateY: '1%', compactRotateDeg: 0.5`
 *   過度なCSS拡大に頼らず、底辺の浮きを防ぎながら画面いっぱいの大迫力・安定感を実現。
+
+---
+
+## 38. 相談わんこ「マロン（コーギー）」5表情導入・個性的5カット＆円枠配置最適化仕様 (v7.12 案A)
+現行の選択抽選ロジック（通常わんこ6枠 85% / 虎徹15%）および対話・保存システムを変更せず、通常わんこ枠（`dog_husky_1`）のビジュアルをコーギー犬「マロン」の5表情画像アバターへ差し替え、全5表情に異なるポーズ・構図のカットと専用ポジショニング（`MARON_FRAMING`）を適用した仕様。
+
+### ① 「マロン」5表情アセット群と個性的5カット構成（`/public/assets/avatars/maron_*.png`）
+*   **アバターID**: `dog_husky_1`（現行通常枠ID・抽選比率を維持しデータ互換性を保持、`HuskyAvatar` も互換ラッパーとして接続）
+*   **5段階表情アセット群（512×512 PNG・純白背景 `#FFFFFF`・不要記号除去・下端接地配置）**:
+    1. `neutral`（正面バストアップ・穏やかな閉口微笑み＋肉球リボン）: `/assets/avatars/maron_neutral.png`
+    2. `happy`（メイン高精細イラスト・右向き笑顔＋ケーブル編みケープ＆ツインポンポン）: `/assets/avatars/maron_happy.png`
+    3. `curious`（首かしげ上目遣い傾聴カット・頭上 `?` 除去）: `/assets/avatars/maron_curious.png`
+    4. `thinking`（おすわりして斜め上を見上げる思案ポーズ・集中線除去、`isLoading` 時も適用）: `/assets/avatars/maron_thinking.png`
+    5. `reassure`（目を閉じて優しく微笑む安心・共感カット）: `/assets/avatars/maron_reassure.png`
+
+### ② `MaronImageAvatar` と個別円枠ポジショニング（`components/AIAvatar.tsx`, `config/aiAssistants.ts`）
+*   **`MARON_FRAMING`**:
+    *   通常時: `scale: 1.05, translateX: '-3%', translateY: '3%', rotateDeg: -2`（わずかに左へ傾け寄り添いつつ、大きな立ち耳とケープ・ポンポンを円枠内に美しく収める配置）
+    *   小円時（`isCompact`）: `compactScale: 1.07, compactTranslateX: '-1%', compactTranslateY: '2%', compactRotateDeg: -1`
+*   **選択画面連携**: `IMAGE_AVATAR_KEYS` に `dog_husky_1` を登録し、`config/aiAssistants.ts` の `dog_husky_1` を `相談わんこ (マロン)`（`nameOptions: ['マロン']`）へ更新。
+
+---
+
+## 39. 虎徹「両手枠外飛び出し」立体ポップアウトアバター仕様 (v7.13 案A)
+プレミアム枠「虎徹（`dog_kotetsu`）」の通常時（`neutral`）ビジュアルを、キャラクターシート右下円形アイコン由来の「両手を円枠の手前に乗せて飛び出す」立体ポーズへ刷新し、実UIの円枠をまたいで両手と耳が手前に飛び出す透過レイヤー構造を実装した仕様。
+
+### ① 透過RGBAアセット化（`/public/assets/avatars/kotetsu_neutral.png`）
+*   **仕様**: 512×512 透過PNG（RGBA）。元の黄色円枠・背景クリーム色・内周影・黄色集中線をすべて透過除去し、胴体下端を内円カーブ（半径比 約83.1%）で綺麗にクリップしつつ、左右の前足（両手）および右上耳先は外側まで保持。
+
+### ② 立体ポップアウト2層レンダリング（`components/AIAvatar.tsx`, `views/AvatarSelectionView.tsx`）
+*   **`MultiExpressionImageAvatar` の `popOutMoods` 対応**:
+    *   `rounded-full overflow-hidden` の円枠内レイヤー（背景・オーラ・通常表情 `happy / curious / thinking / reassure`）と、その外側（`z-30`, `-inset-[10%]`, `pointer-events-none`）に配置する**立体ポップアウト透過レイヤー**を分離。
+    *   ポップアウトレイヤーには `drop-shadow(0 5px 8px rgba(120, 53, 15, 0.18))` を付与し、両手が実UIの `border-8` 円枠の手前に乗っている立体感を表現（チャット欄の小円 `isCompact` 表示時はレイアウト崩れ防止のため円内クリップを維持し、`KOTETSU_FRAMING` の `compactScale: 1.08` で最適化）。
+*   **選択画面連携（`views/AvatarSelectionView.tsx`）**: `isKotetsu` 判定時に外枠を `overflow-visible` へ切り替え、パートナー選択カード上でも両手と耳がアンバー円枠から立体的に飛び出す表示に対応。
 
 ---
 

@@ -1,10 +1,10 @@
 
-// config/aiAssistants.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+// config/aiAssistants.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 import React from 'react';
 import { AIAssistant } from '../types';
 import { 
   BanImageAvatar, BAN_AVATAR_IMAGES, MinaImageAvatar, MINA_AVATAR_IMAGES, FemaleAvatar2, MaleAvatar2, FemaleAvatar3, MaleAvatar3,
-  MochiImageAvatar, MOCHI_AVATAR_IMAGES, CocoImageAvatar, COCO_AVATAR_IMAGES, SoraImageAvatar, SORA_AVATAR_IMAGES, LeoImageAvatar, LEO_AVATAR_IMAGES, HuskyAvatar, PugAvatar,
+  MochiImageAvatar, MOCHI_AVATAR_IMAGES, CocoImageAvatar, COCO_AVATAR_IMAGES, SoraImageAvatar, SORA_AVATAR_IMAGES, LeoImageAvatar, LEO_AVATAR_IMAGES, MaronImageAvatar, MARON_AVATAR_IMAGES, PugAvatar,
   KotetsuImageAvatar, KOTETSU_AVATAR_IMAGES
 } from '../components/AIAvatar';
 
@@ -106,10 +106,12 @@ export const ASSISTANTS: AIAssistant[] = [
   {
     id: 'dog_husky_1',
     type: 'dog',
-    title: "相談わんこ (ハスキー)",
-    nameOptions: ['カイ', 'ノア', 'アポロ'],
-    description: "クールで誠実。まっすぐな言葉であなたを導きます。",
-    avatarComponent: React.createElement(HuskyAvatar)
+    title: "相談わんこ (マロン)",
+    nameOptions: ['マロン'],
+    description: "ケーブル編みのケープと肉球ボタンのリボンがチャームポイントのコーギー。豊かな表情と温かな寄り添いで、あなたの気持ちを明るく受け止めます。",
+    avatarComponent: React.createElement(MaronImageAvatar),
+    imageUrl: MARON_AVATAR_IMAGES.neutral,
+    avatarImages: MARON_AVATAR_IMAGES,
   },
   {
     id: 'dog_pug_1',

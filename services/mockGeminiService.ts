@@ -1,8 +1,8 @@
-// services/mockGeminiService.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+// services/mockGeminiService.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "7.11";
+export const VERSION = "7.13";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 

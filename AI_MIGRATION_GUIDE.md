@@ -1,5 +1,5 @@
 # Google AI Studio 移行・開発ルール引き継ぎマスターガイド（AI_MIGRATION_GUIDE.md）
-**Migration & Operational Continuity Specification - Version 7.11**
+**Migration & Operational Continuity Specification - Version 7.13**
 
 ---
 

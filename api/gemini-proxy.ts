@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+// api/gemini-proxy.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 // 最新のスキルガイドラインに基づく有効モデル選定（gemini_api SKILL.md準拠）
@@ -235,7 +235,7 @@ export default async function handler(req: ProxyRequest, res: ProxyResponse): Pr
         const { action, payload } = req.body || {};
         if (action === 'healthCheck') {
             const hasKey = Boolean(resolveApiKey());
-            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.11' });
+            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.13' });
             return;
         }
         

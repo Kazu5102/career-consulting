@@ -1,5 +1,5 @@
 
-// components/AIAvatar.tsx - v7.11 - 2026-11-26 - 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
+// components/AIAvatar.tsx - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 import React from 'react';
 import { APP_VERSION } from '../constants';
 
@@ -202,6 +202,14 @@ export const LEO_AVATAR_IMAGES: AvatarImageMap = {
     reassure: '/assets/avatars/leo_reassure.png',
 };
 
+export const MARON_AVATAR_IMAGES: AvatarImageMap = {
+    neutral: '/assets/avatars/maron_neutral.png',
+    happy: '/assets/avatars/maron_happy.png',
+    curious: '/assets/avatars/maron_curious.png',
+    thinking: '/assets/avatars/maron_thinking.png',
+    reassure: '/assets/avatars/maron_reassure.png',
+};
+
 export interface AvatarFramingConfig {
     scale?: number;
     translateX?: string;
@@ -219,6 +227,7 @@ interface MultiExpressionImageAvatarProps extends AvatarComponentProps {
     accent?: 'sky' | 'violet' | 'amber';
     enableBlinkOverlay?: boolean;
     framing?: AvatarFramingConfig;
+    popOutMoods?: Mood[];
 }
 
 export const MultiExpressionImageAvatar: React.FC<MultiExpressionImageAvatarProps> = ({
@@ -230,10 +239,11 @@ export const MultiExpressionImageAvatar: React.FC<MultiExpressionImageAvatarProp
     accent = 'sky',
     enableBlinkOverlay = false,
     framing,
+    popOutMoods,
 }) => {
     const uniqueImageEntries = React.useMemo(() => {
         const seen = new Set<string>();
-        const list: { key: string; src: string }[] = [];
+        const list: { key: Mood; src: string }[] = [];
         (['neutral', 'happy', 'curious', 'thinking', 'reassure'] as Mood[]).forEach((m) => {
             const src = images[m];
             if (src && !seen.has(src)) {
@@ -299,53 +309,92 @@ export const MultiExpressionImageAvatar: React.FC<MultiExpressionImageAvatarProp
         : (framing?.rotateDeg ?? 0);
     const framingTransform = `translate(${effectiveX}, ${effectiveY}) scale(${effectiveScale}) rotate(${effectiveRotate}deg)`;
 
+    const activeMoodKey: Mood = isLoading ? 'thinking' : mood;
+    const popOutSet = React.useMemo(() => new Set<Mood>(popOutMoods || []), [popOutMoods]);
+    const hasPopOutImages = !isCompact && popOutSet.size > 0;
+    const isPopOutActive = hasPopOutImages && popOutSet.has(activeMoodKey);
+    const innerEntries = hasPopOutImages
+        ? uniqueImageEntries.filter(({ key }) => !popOutSet.has(key))
+        : uniqueImageEntries;
+    const popOutEntries = hasPopOutImages
+        ? uniqueImageEntries.filter(({ key }) => popOutSet.has(key))
+        : [];
+
     return (
-        <div className={`w-full h-full relative flex items-center justify-center overflow-hidden rounded-full select-none ${baseBgClass} shadow-inner group`}>
-            {/* 生命感あふれる外周オーラ（呼吸連動） */}
-            <div className={`absolute inset-0 rounded-full transition-opacity duration-700 pointer-events-none z-20 ${ringClass}`} />
+        <div className={`w-full h-full relative flex items-center justify-center rounded-full select-none ${baseBgClass} shadow-inner group ${hasPopOutImages ? 'overflow-visible' : 'overflow-hidden'}`}>
+            {/* 円枠内レイヤー（背景・オーラ・通常クリップ表情） */}
+            <div className="relative w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                {/* 生命感あふれる外周オーラ（呼吸連動） */}
+                <div className={`absolute inset-0 rounded-full transition-opacity duration-700 pointer-events-none z-20 ${ringClass}`} />
 
-            {/* メインアバター画像（キャラクター別円枠内ポジショニング ＋ 自然な呼吸・うなずき・首かしげ ＋ マルチ表情クロスフェード） */}
-            <div
-                className="w-full h-full relative flex items-center justify-center transition-transform duration-500 ease-out"
-                style={{ transform: framingTransform }}
-            >
-                <div className={`w-full h-full relative flex items-center justify-center ${getAnimationClass()}`}>
-                    {uniqueImageEntries.map(({ key, src }) => (
-                        <img
-                            key={key}
-                            src={src}
-                            alt={name}
-                            className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500 ease-out ${
-                                src === resolvedSrc ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                            }`}
-                            style={{
-                                filter: getFilter(mood, isLoading),
-                            }}
-                        />
-                    ))}
+                {/* メインアバター画像（キャラクター別円枠内ポジショニング ＋ 自然な呼吸・うなずき・首かしげ ＋ マルチ表情クロスフェード） */}
+                <div
+                    className="w-full h-full relative flex items-center justify-center transition-transform duration-500 ease-out"
+                    style={{ transform: framingTransform }}
+                >
+                    <div className={`w-full h-full relative flex items-center justify-center ${getAnimationClass()}`}>
+                        {innerEntries.map(({ key, src }) => (
+                            <img
+                                key={key}
+                                src={src}
+                                alt={name}
+                                className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500 ease-out ${
+                                    src === resolvedSrc ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                                }`}
+                                style={{
+                                    filter: getFilter(mood, isLoading),
+                                }}
+                            />
+                        ))}
 
-                    {/* 単一静止画向け擬似まばたきオーバーレイ */}
-                    {enableBlinkOverlay && (
-                        <div
-                            className="absolute top-[32%] left-[42%] w-[24%] h-[6%] pointer-events-none rounded-full bg-gradient-to-b from-[#2d1d1d]/30 to-transparent opacity-0 animate-ban-blink"
-                            title="blink overlay"
-                        />
-                    )}
+                        {/* 単一静止画向け擬似まばたきオーバーレイ */}
+                        {enableBlinkOverlay && (
+                            <div
+                                className="absolute top-[32%] left-[42%] w-[24%] h-[6%] pointer-events-none rounded-full bg-gradient-to-b from-[#2d1d1d]/30 to-transparent opacity-0 animate-ban-blink"
+                                title="blink overlay"
+                            />
+                        )}
+                    </div>
                 </div>
+
+                {/* 感情・状態オーラオーバーレイ */}
+                {(isLoading || mood === 'thinking') && (
+                    <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-amber-400/20 via-orange-300/10' : isViolet ? 'from-violet-500/15 via-indigo-400/10' : 'from-sky-600/20 via-sky-400/10'} to-transparent pointer-events-none animate-pulse transition-opacity duration-500`} />
+                )}
+                {mood === 'happy' && (
+                    <div className="absolute inset-0 bg-gradient-to-t from-amber-400/20 via-rose-400/10 to-transparent pointer-events-none animate-pulse transition-opacity duration-500" />
+                )}
+                {mood === 'reassure' && (
+                    <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-rose-300/20 via-amber-200/15' : isViolet ? 'from-rose-400/20 via-violet-300/10' : 'from-emerald-400/20 via-sky-400/10'} to-transparent pointer-events-none transition-opacity duration-500`} />
+                )}
+                {mood === 'curious' && (
+                    <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-amber-300/20 via-yellow-200/10' : isViolet ? 'from-amber-300/15 via-violet-300/10' : 'from-amber-400/15 via-sky-300/10'} to-transparent pointer-events-none transition-opacity duration-500`} />
+                )}
             </div>
 
-            {/* 感情・状態オーラオーバーレイ */}
-            {(isLoading || mood === 'thinking') && (
-                <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-amber-400/20 via-orange-300/10' : isViolet ? 'from-violet-500/15 via-indigo-400/10' : 'from-sky-600/20 via-sky-400/10'} to-transparent pointer-events-none animate-pulse transition-opacity duration-500`} />
-            )}
-            {mood === 'happy' && (
-                <div className="absolute inset-0 bg-gradient-to-t from-amber-400/20 via-rose-400/10 to-transparent pointer-events-none animate-pulse transition-opacity duration-500" />
-            )}
-            {mood === 'reassure' && (
-                <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-rose-300/20 via-amber-200/15' : isViolet ? 'from-rose-400/20 via-violet-300/10' : 'from-emerald-400/20 via-sky-400/10'} to-transparent pointer-events-none transition-opacity duration-500`} />
-            )}
-            {mood === 'curious' && (
-                <div className={`absolute inset-0 bg-gradient-to-t ${isAmber ? 'from-amber-300/20 via-yellow-200/10' : isViolet ? 'from-amber-300/15 via-violet-300/10' : 'from-amber-400/15 via-sky-300/10'} to-transparent pointer-events-none transition-opacity duration-500`} />
+            {/* 立体ポップアウトレイヤー（円枠の手前に両手・耳が飛び出す透過PNG専用レイヤー） */}
+            {popOutEntries.length > 0 && (
+                <div
+                    className={`absolute -inset-[10%] pointer-events-none z-30 flex items-center justify-center transition-opacity duration-500 ease-out ${
+                        isPopOutActive ? 'opacity-100' : 'opacity-0'
+                    }`}
+                >
+                    <div className={`w-full h-full relative flex items-center justify-center ${getAnimationClass()}`}>
+                        {popOutEntries.map(({ key, src }) => (
+                            <img
+                                key={key}
+                                src={src}
+                                alt={name}
+                                className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ease-out ${
+                                    src === resolvedSrc ? 'opacity-100' : 'opacity-0'
+                                }`}
+                                style={{
+                                    filter: `${getFilter(mood, isLoading)} drop-shadow(0 5px 8px rgba(120, 53, 15, 0.18))`,
+                                }}
+                            />
+                        ))}
+                    </div>
+                </div>
             )}
 
             {/* スタイル定義（自然な呼吸、思考首かしげ、共感うなずき、擬似まばたき） */}
@@ -423,6 +472,12 @@ export const MinaImageAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutra
     />
 );
 
+const KOTETSU_FRAMING: AvatarFramingConfig = {
+    scale: 1,
+    compactScale: 1.08,
+    compactTranslateY: '2%',
+};
+
 export const KotetsuImageAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral', isLoading = false, isCompact = false }) => (
     <MultiExpressionImageAvatar
         name="虎徹"
@@ -432,6 +487,8 @@ export const KotetsuImageAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neu
         isCompact={isCompact}
         accent="amber"
         enableBlinkOverlay={false}
+        framing={KOTETSU_FRAMING}
+        popOutMoods={['neutral']}
     />
 );
 
@@ -528,6 +585,30 @@ export const LeoImageAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral
         accent="amber"
         enableBlinkOverlay={false}
         framing={LEO_FRAMING}
+    />
+);
+
+const MARON_FRAMING: AvatarFramingConfig = {
+    scale: 1.05,
+    translateX: '-3%',
+    translateY: '3%',
+    rotateDeg: -2,
+    compactScale: 1.07,
+    compactTranslateX: '-1%',
+    compactTranslateY: '2%',
+    compactRotateDeg: -1,
+};
+
+export const MaronImageAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral', isLoading = false, isCompact = false }) => (
+    <MultiExpressionImageAvatar
+        name="マロン"
+        images={MARON_AVATAR_IMAGES}
+        mood={mood}
+        isLoading={isLoading}
+        isCompact={isCompact}
+        accent="amber"
+        enableBlinkOverlay={false}
+        framing={MARON_FRAMING}
     />
 );
 
@@ -717,14 +798,8 @@ export const RetrieverAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutra
     <LeoImageAvatar mood={mood} isLoading={isLoading} isCompact={isCompact} />
 );
 
-export const HuskyAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral' }) => (
-    <svg viewBox="0 0 200 200" className="w-full h-full transition-transform duration-500" style={{ transform: getHeadTransform(mood as Mood) }}>
-        <path d="M 100,165 C 60,165 45,135 45,105 C 45,70 70,50 100,50 S 155,70 155,105 C 155,135 140,165 100,165 Z" fill="#94a3b8" stroke="#334155" strokeWidth="2.5"/>
-        <path d="M 100,165 C 75,165 65,150 65,120 S 75,85 100,85 S 135,95 135,120 S 125,165 100,165 Z" fill="#f8fafc"/>
-        <path d="M 60,40 L 48,15 L 50,45 Z M 140,40 L 152,15 L 150,45 Z" fill="#475569" stroke="#1e293b" strokeWidth="2.5" />
-        <DynamicEyes cx1={82} cx2={118} cy={88} mood={mood as Mood} />
-        <DynamicMouth cx={100} cy={112} mood={mood as Mood} color="#1e293b" />
-    </svg>
+export const HuskyAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral', isLoading = false, isCompact = false }) => (
+    <MaronImageAvatar mood={mood} isLoading={isLoading} isCompact={isCompact} />
 );
 
 export const PugAvatar: React.FC<AvatarComponentProps> = ({ mood = 'neutral' }) => (
@@ -752,7 +827,7 @@ interface AIAvatarProps {
 const AIAvatar: React.FC<AIAvatarProps> = ({ avatarKey, aiName, isLoading, mood = 'neutral', isCompact = false }) => {
   const activeMood: Mood = (mood as Mood) || 'neutral';
 
-  const IMAGE_AVATAR_KEYS = new Set(['human_male_1', 'human_female_1', 'dog_kotetsu', 'dog_corgi_1', 'dog_shiba_1', 'dog_poodle_1', 'dog_retriever_1']);
+  const IMAGE_AVATAR_KEYS = new Set(['human_male_1', 'human_female_1', 'dog_kotetsu', 'dog_corgi_1', 'dog_shiba_1', 'dog_poodle_1', 'dog_retriever_1', 'dog_husky_1']);
   const isImageAvatar = IMAGE_AVATAR_KEYS.has(avatarKey);
 
   const renderAvatar = () => {
@@ -767,7 +842,7 @@ const AIAvatar: React.FC<AIAvatarProps> = ({ avatarKey, aiName, isLoading, mood 
       case 'dog_poodle_1': return <CocoImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;
       case 'dog_corgi_1': return <SoraImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;
       case 'dog_retriever_1': return <LeoImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;
-      case 'dog_husky_1': return <HuskyAvatar mood={activeMood} />;
+      case 'dog_husky_1': return <MaronImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;
       case 'dog_pug_1': return <PugAvatar mood={activeMood} />;
       case 'dog_kotetsu': return <KotetsuImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;
       default: return <MinaImageAvatar mood={activeMood} isLoading={isLoading} isCompact={isCompact} />;

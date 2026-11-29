@@ -2,6 +2,32 @@
 
 本ドキュメントは、システム内部の技術的変更、アルゴリズム修正、リファクタリング、プロンプト調整、セキュリティ強化等の詳細ログを記録するものです。
 
+## [Ver 7.13] - 2026-11-29
+### 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+- **`kotetsu_neutral.png` の透過RGBA化と精密切り出し（`/public/assets/avatars/kotetsu_neutral.png`）**:
+  - キャラクターシート右下（下段右から3番目の円アイコン）から、元の黄色円枠・クリーム背景・内周影・黄色集中線を透過除去した 512×512 透過PNG（RGBA）を生成。
+  - 胴体下端のみ内円アークに沿って整え、左右の前足（両手）と右上耳先が円枠の外側へ飛び出す構図を構築。
+- **2層ポップアウトレンダリングの実装（`components/AIAvatar.tsx`, `views/AvatarSelectionView.tsx`）**:
+  - `MultiExpressionImageAvatar` に `popOutMoods?: Mood[]` プロップを新設し、通常の円内クリップ層（`overflow-hidden`）と枠外前面の透過ポップアウト層（`-inset-[10%] z-30` ＋ `drop-shadow`）を分離。
+  - `KotetsuImageAvatar` に `popOutMoods={['neutral']}` および `KOTETSU_FRAMING`（`compactScale: 1.08`）を設定し、選択画面（`AvatarSelectionView.tsx` で `isKotetsu` 時に `overflow-visible` 化）とメイン相談画面の双方で、両手と耳が実UI円枠の外へ立体的に飛び出す表示を実現（`isCompact` 小円時は円内クリップを維持）。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `components/AIAvatar.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.13 へ完全同期。
+
+---
+
+## [Ver 7.12] - 2026-11-29
+### 案A: 相談わんこ「マロン（コーギー）」5表情導入・個性的5カット＆円枠配置最適化
+- **「マロン」5表情アセット生成（`/public/assets/avatars/maron_*.png`）**:
+  - ご提供キャラクターシートから、5表情すべて異なるアングル・ポーズで構成した個性的な5カット（512×512 PNG・純白背景 `#FFFFFF`・`?` や集中線等の不要装飾除去・下端接地）を切り出し生成。
+  - `neutral`: 正面バストアップの穏やかな微笑み / `happy`: メイン高精細イラストのケーブル編みケープ＆ポンポン笑顔 / `curious`: 首かしげ上目遣いの傾聴カット / `thinking`: 斜め上を見上げるおすわり思案カット / `reassure`: 目を閉じた優しい安心スマイル。
+- **現行システム維持のまま `dog_husky_1` 枠をマロンへ差し替え（`components/AIAvatar.tsx`, `config/aiAssistants.ts`）**:
+  - `MARON_AVATAR_IMAGES`, `MARON_FRAMING`（通常 `scale: 1.05, translateX: '-3%', translateY: '3%', rotateDeg: -2` / 小円 `compactScale: 1.07, compactTranslateX: '-1%', compactTranslateY: '2%', compactRotateDeg: -1`）, `MaronImageAvatar`, `HuskyAvatar` 互換ラッパーを整備し、`IMAGE_AVATAR_KEYS` に `dog_husky_1` を登録。
+  - `config/aiAssistants.ts` の `dog_husky_1` 枠を `相談わんこ (マロン)`（`nameOptions: ['マロン']`）へ更新（通常6枠85%＋虎徹15%の抽選比率・保存互換性を維持）。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `components/AIAvatar.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.12 へ完全同期。
+
+---
+
 ## [Ver 7.11] - 2026-11-26
 ### 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化
 - **「レオ」5表情アセットの高画質フルフレーム再生成（`/public/assets/avatars/leo_*.png`）**:

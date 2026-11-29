@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Remix Career Consulting_6.91",
-  "description": "Secure AI Architecture v7.11: 案C: 相談わんこ「レオ」5表情高画質フルフレーム再切り出し・円枠いっぱい配置最適化",
-  "version": "7.11",
+  "name": "Career Consulting_7.13",
+  "description": "Secure AI Architecture v7.13: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装",
+  "version": "7.13",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],
