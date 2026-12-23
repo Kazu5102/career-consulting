@@ -1,5 +1,5 @@
 
-// views/UserView.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// views/UserView.tsx - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatMessage, MessageAuthor, StoredConversation, AIType, UserProfile, HandoffChecklist } from '../types';
 import { getStreamingChatResponse, generateSummary, generateSuggestions } from '../services/index';
@@ -196,7 +196,7 @@ const extractSuggestionsFromAiText = (text: string): string[] => {
 };
 
 const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
-  const VERSION = "7.20";
+  const VERSION = "7.21";
   const [isSummaryHighlighted, setIsSummaryHighlighted] = useState<boolean>(false);
   const [view, setView] = useState<UserViewMode>('loading');
   const [userConversations, setUserConversations] = useState<StoredConversation[]>([]);
@@ -739,6 +739,11 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 const { done, value } = await reader.read();
                 if (done) break;
                 if (value.error) throw new Error(value.error.message);
+                if (value.reset) {
+                    aiResponseText = '';
+                    flushTextUpdate();
+                    continue;
+                }
                 if (value.text) {
                     aiResponseText += value.text;
                     scheduleTextUpdate();
@@ -754,9 +759,72 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
             await finalizeAiTurn([...history, { author: MessageAuthor.AI, text: aiResponseText }]);
 
         } catch (error) {
-            console.error("Chat Execution Error, attempting Mock Fallback:", error);
+            console.warn("Chat Execution Error, attempting 1 quick real retry before Mock Fallback:", error);
             try {
-                // 429等のエラー時はMockサービスへ自動的にフォールバックするフェイルセーフ機構
+                // 一時的な503・切断に備え、モックへ落とす前に実APIを1回だけ短時間待機後に再試行
+                await new Promise(resolve => setTimeout(resolve, 600));
+                const retryStream = await getStreamingChatResponse(history, aiType, aiName, profileToUse);
+                if (retryStream) {
+                    let retryText = '';
+                    let retryRafId: number | null = null;
+                    let lastCommittedRetryText = '';
+
+                    const flushRetryTextUpdate = () => {
+                        if (retryText !== lastCommittedRetryText) {
+                            lastCommittedRetryText = retryText;
+                            setMessages(prev => {
+                                if (prev.length === 0) return prev;
+                                const lastIndex = prev.length - 1;
+                                const lastMsg = prev[lastIndex];
+                                if (lastMsg && lastMsg.author === MessageAuthor.AI) {
+                                    const updated = [...prev];
+                                    updated[lastIndex] = { ...lastMsg, text: retryText };
+                                    return updated;
+                                }
+                                return prev;
+                            });
+                        }
+                        retryRafId = null;
+                    };
+
+                    const scheduleRetryTextUpdate = () => {
+                        if (retryRafId === null) {
+                            retryRafId = requestAnimationFrame(flushRetryTextUpdate);
+                        }
+                    };
+
+                    const retryReader = retryStream.getReader();
+                    while (true) {
+                        const { done, value } = await retryReader.read();
+                        if (done) break;
+                        if (value.error) throw new Error(value.error.message);
+                        if (value.reset) {
+                            retryText = '';
+                            flushRetryTextUpdate();
+                            continue;
+                        }
+                        if (value.text) {
+                            retryText += value.text;
+                            scheduleRetryTextUpdate();
+                        }
+                    }
+
+                    if (retryRafId !== null) {
+                        cancelAnimationFrame(retryRafId);
+                    }
+                    flushRetryTextUpdate();
+
+                    if (retryText) {
+                        await finalizeAiTurn([...history, { author: MessageAuthor.AI, text: retryText }]);
+                        return;
+                    }
+                }
+            } catch (retryError) {
+                console.warn("Chat real retry failed, falling back to Mock service:", retryError);
+            }
+
+            try {
+                // 全実API試行が失敗した場合のみ改善済みMockサービスへ安全にフォールバック
                 const mockStream = await directMockService.getStreamingChatResponse(history, aiType, aiName, profileToUse);
                 if (!mockStream) throw new Error("Mock stream unavailable");
                 

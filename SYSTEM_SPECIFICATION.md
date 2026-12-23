@@ -1,5 +1,5 @@
 # システム詳細仕様書：自己完結型AIキャリアカウンセリング・サポートシステム
-**System Specification Document - Version 7.20**
+**System Specification Document - Version 7.21**
 
 ---
 
@@ -1007,6 +1007,25 @@ AIが「番号でも〜」と案内した際に画面上で番号（`1. 2. 3.`�
 *   `views/UserView.tsx` の応答後処理で、`extractSuggestionsFromAiText` によるAPIスキップを廃止し、毎ターン `generateSuggestions`（`AbortController` キャンセル制御付き）を実行。
 *   これにより直前のAI問いかけに対する異なる3視点の一人称HINT候補（各25文字以内目安・最大32文字、番号・記号なし）が毎回HINT欄に表示されるとともに、キャリアコンサルタント引き継ぎ基準（必須3項目＋補助2項目）のAI精密判定も毎ターン更新される。
 *   API失敗時や旧会話履歴では、安全フォールバックとして `extractSuggestionsFromAiText` およびローカル簡易推定を利用。
+
+---
+
+## 47. 3段階モデル縮退・途中切断救済・モック品質改善仕様 (v7.21)
+予備モデル（`gemini-3.5-flash-lite`）でのストリーミング途中切断（`503 UNAVAILABLE`）を契機に無言で簡易モックへ落ち、同一質問の繰り返しや助詞崩れHINTが生じていた問題を解消。
+
+### ① 3段階モデル縮退とタイトタイムアウト（`api/gemini-proxy.ts`, `constants.ts`）
+*   チャットおよびHINT生成の試行モデルを3段階構成に拡充：
+    *   対話: `gemini-helium` → `gemini-3.5-flash-lite` → `gemini-4-hydrogen`
+    *   HINT生成: `gemini-3.5-flash-lite` → `gemini-helium` → `gemini-4-hydrogen`
+*   最悪待ち時間の肥大化を抑えるため1試行あたりのタイムアウトを短縮（`NON_STREAM_TIMEOUT_MS = 20000`, `STREAM_INIT_TIMEOUT_MS = 12000`, `STREAM_FIRST_CHUNK_TIMEOUT_MS = 12000`, `STREAM_NEXT_CHUNK_TIMEOUT_MS = 15000`）。
+
+### ② 途中切断時の `reset` 再送通知とフロント自動1回リトライ（`services/geminiService.ts`, `views/UserView.tsx`）
+*   サーバー側でテキスト送出後に途中切断が起きた際、次モデルへ切り替える前に `data: {"status":"reset"}` を送信し、フロント側でバッファをクリアして二重連結を防止。
+*   クライアント側もエラー発生時にすぐモックへ落とさず、600ms後に実APIを1回自動再試行。`generateSuggestions` も `maxRetries = 2`（16s上限）へ強化し、縮退発生時は開発コンソールへ警告ログを出力。
+
+### ③ 緊急時モック品質改善（`services/mockGeminiService.ts`）
+*   重複遮断（`isDuplicate`）時の定型文を4パターンのバリエーション配列化し、未使用フレーズを優先選出することで同一質問の連続ループを解消。
+*   `cleanDraft` の末尾助詞トリムを強化し、助詞を含む長文フレーズ時は不自然な単語連結（`ガンプラをで、` / `〜自由にについて` 等）を行わず自然な切り口候補を返すよう修正。
 
 ---
 

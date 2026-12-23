@@ -1,4 +1,4 @@
-// services/index.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// services/index.ts - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import * as realService from './geminiService';
 import * as mockService from './mockGeminiService';
 import { trackApiUsage } from './usageTrackingService';

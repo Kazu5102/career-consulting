@@ -1,5 +1,5 @@
 
-// views/AdminView.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// views/AdminView.tsx - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { marked } from 'marked';
 import { StoredConversation, UserInfo, AnalysisType, AnalysesState, AnalysisHistoryEntry, FactSummaryData } from '../types';

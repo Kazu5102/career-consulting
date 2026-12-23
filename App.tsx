@@ -1,5 +1,5 @@
 
-// App.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// App.tsx - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import UserView from './views/UserView';
 import AdminView from './views/AdminView';

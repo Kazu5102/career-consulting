@@ -1,9 +1,9 @@
-// services/mockGeminiService.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// services/mockGeminiService.ts - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData, SuggestionsResponse } from '../types';
 import { evaluateHandoffReadiness, inferHandoffChecklistHeuristically } from '../config/handoffCriteria.ts';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "7.20";
+export const VERSION = "7.21";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
@@ -405,11 +405,21 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
     });
 
     if (isDuplicate) {
-        if (isDog) {
-            reply = `受け止めてくれてありがとうワン🐾\n先ほどと少し角度を変えて質問してみるね！\nキミが「これなら少し話せそうだな」と思えるテーマ（仕事で面白かったこと・人間関係・やってみたいこと等）を、思いつく言葉で教えてほしいワン🐾`;
-        } else {
-            reply = `受け止めてくださりありがとうございます。\n少し視点を変えて整理を進めましょう。\n今一番お気持ちの中で占める割合が大きい「気になっている出来事」や「深掘りしたいキーワード」を1つだけ挙げていただけますでしょうか。`;
-        }
+        const dogFallbacks = [
+            `話してくれてありがとうワン🐾\n今の毎日の中で、「ちょっとホッとできる時間」ってどんな時かなワン？`,
+            `その気持ち、ちゃんと受け止めたワン🐾\nもし少しだけ時間にゆとりができたら、どんなことをして過ごしてみたいかなワン？`,
+            `ゆっくり話してくれて嬉しいワン🐾\n最近、「これだけは大切にしたいな」と感じたことはあったかなワン？`,
+            `なるほどだワン🐾\n逆に、今の暮らしや仕事の中で「少し手放せたらラクになるな」と思うことはあるかなワン？`,
+        ];
+        const humanFallbacks = [
+            `お話しいただきありがとうございます。\n少し視点を変えて、今の毎日の中で「ほっと安心できる時間」はどのような時でしょうか。`,
+            `そのお気持ち、大切に受け止めました。\nもし今より少しゆとりができたら、どのような過ごし方をしてみたいとお感じになりますか。`,
+            `丁寧に言語化してくださりありがとうございます。\n最近の中で「これだけは大事にしたい」と感じられた出来事はありましたか。`,
+            `なるほど、よく伝わりました。\n反対に、今の生活や仕事の中で「少し手放せたら気持ちが軽くなりそう」と感じることはありますか。`,
+        ];
+        const pool = isDog ? dogFallbacks : humanFallbacks;
+        const unused = pool.find(cand => !previousAiMessages.some(prev => prev && prev.includes(cand.split('\n')[1] || cand)));
+        reply = unused || pool[previousAiMessages.length % pool.length];
     }
 
     if (fluencyNote) {
@@ -784,10 +794,13 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
 
     if (currentDraft && currentDraft.trim().length > 0) {
         const rawDraft = currentDraft.trim();
-        // 助詞や末尾の不要語をトリムしてコアキーワードを抽出
+        // 助詞や末尾の不要語をトリムしてコアキーワードを抽出（例：「ガンプラを」→「ガンプラ」）
         const cleanDraft = rawDraft
-            .replace(/(について|に関して|ということ|の件|とは|です|ます)$/g, '')
+            .replace(/(について|に関して|ということ|の件|とは|です|ます|したい|している|と思う)$/g, '')
+            .replace(/[をがにはでとのもへ、。！？\s]+$/g, '')
             .trim() || rawDraft;
+        // 既に助詞を含む長めの自由文は、不自然な単語連結（「〜自由にについて」等）を防ぐ
+        const isComplexPhrase = cleanDraft.length >= 10 || /[をがにはで]/.test(cleanDraft);
         const text = rawDraft.toLowerCase();
 
         // AIの質問文脈の判定
@@ -798,6 +811,41 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
         const isIssueQuestion = /悩み|モヤモヤ|不安|課題|課題意識|引っかかり|迷い/i.test(lastAiText);
 
         let dynamicSuggestions: string[] = [];
+
+        // 長文フレーズ時は不自然な文字列連結を避けて自然な切り口を提示
+        if (isComplexPhrase && !/ガンプラ|プラモ|模型|プログラミング|コード|開発|アプリ/i.test(text)) {
+            if (isFutureQuestion) {
+                return {
+                    suggestions: [
+                        'まずは無理のないペースに整えていきたい',
+                        '自分の時間と仕事のバランスを見直したい',
+                        'まだ具体的なイメージはこれから考えたい',
+                    ],
+                    readinessScore: calcReadiness,
+                    handoffChecklist
+                };
+            }
+            if (isIssueQuestion || isBurdenQuestion) {
+                return {
+                    suggestions: [
+                        '具体的にどう踏み出せばいいか迷っている',
+                        '周囲への影響や自分の役割が気になっている',
+                        'まだ気持ちを言葉にしきれていない',
+                    ],
+                    readinessScore: calcReadiness,
+                    handoffChecklist
+                };
+            }
+            return {
+                suggestions: [
+                    'その場面で一番印象に残っていることを話したい',
+                    'その時に感じた気持ちや本音を振り返りたい',
+                    '今の生活や仕事とどう繋がっているか考えたい',
+                ],
+                readinessScore: calcReadiness,
+                handoffChecklist
+            };
+        }
 
         // ① ホビー・模型・工作・手作業・ものづくり・料理系（ガンプラ、プラモ、料理、DIY等）
         if (/ガンプラ|プラモ|模型|工作|手芸|diy|ものづくり|作成|制作|料理|イラスト|絵|裁縫|組み立て/i.test(text)) {

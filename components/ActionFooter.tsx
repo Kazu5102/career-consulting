@@ -1,11 +1,11 @@
 
-// components/ActionFooter.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// components/ActionFooter.tsx - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import React from 'react';
 import InterruptIcon from './icons/InterruptIcon';
 import SummarizeIcon from './icons/SummarizeIcon';
 import { HANDOFF_UI_LABELS, HandoffEvaluation } from '../config/handoffCriteria.ts';
 
-export const FOOTER_VERSION = "7.20";
+export const FOOTER_VERSION = "7.21";
 
 interface ActionFooterProps {
   isReady: boolean;

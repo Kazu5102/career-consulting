@@ -1,4 +1,4 @@
-// api/gemini-proxy.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// api/gemini-proxy.ts - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import {
     HANDOFF_RULES,
@@ -13,11 +13,11 @@ const CHAT_MODEL = 'gemini-helium';
 const ANALYSIS_MODEL = 'gemini-4-hydrogen';
 const LITE_MODEL = 'gemini-3.5-flash-lite';
 
-// タイムアウト定数（ミリ秒）
-const NON_STREAM_TIMEOUT_MS = 25000;
-const STREAM_INIT_TIMEOUT_MS = 20000;
-const STREAM_FIRST_CHUNK_TIMEOUT_MS = 20000;
-const STREAM_NEXT_CHUNK_TIMEOUT_MS = 25000;
+// タイムアウト定数（ミリ秒：最悪待ち時間の肥大化を防ぐためタイトめに設定）
+const NON_STREAM_TIMEOUT_MS = 20000;
+const STREAM_INIT_TIMEOUT_MS = 12000;
+const STREAM_FIRST_CHUNK_TIMEOUT_MS = 12000;
+const STREAM_NEXT_CHUNK_TIMEOUT_MS = 15000;
 
 // Vercel Serverless Function Configuration
 export const config = {
@@ -136,13 +136,14 @@ const isRecoverableModelError = (error: any): boolean => {
     );
 };
 
-// Retry helper for non-streaming requests
+// Retry helper for non-streaming requests (最大3段階モデル縮退)
 async function fetchGeminiWithRetry(
     modelCall: (modelName: string) => Promise<any>,
     initialModel: string,
-    fallbackModel: string = LITE_MODEL
+    fallbackModel: string = LITE_MODEL,
+    tertiaryModel?: string
 ) {
-    const modelsToTry = Array.from(new Set([initialModel, fallbackModel]));
+    const modelsToTry = Array.from(new Set([initialModel, fallbackModel, ...(tertiaryModel ? [tertiaryModel] : [])]));
     let lastError: any;
 
     for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
@@ -166,12 +167,13 @@ async function fetchGeminiWithRetry(
     throw lastError;
 }
 
-// SSE streaming helper (初回チャンク受信エラー・タイムアウトまで含めてモデルフォールバック保護)
+// SSE streaming helper (最大3段階モデル縮退・途中切断503時もreset通知で安全再送)
 async function streamGeminiResponse(
     res: ProxyResponse,
     modelCall: (modelName: string) => Promise<any>,
     initialModel: string,
-    fallbackModel: string = LITE_MODEL
+    fallbackModel: string = LITE_MODEL,
+    tertiaryModel?: string
 ) {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -179,7 +181,7 @@ async function streamGeminiResponse(
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    const modelsToTry = Array.from(new Set([initialModel, fallbackModel]));
+    const modelsToTry = Array.from(new Set([initialModel, fallbackModel, ...(tertiaryModel ? [tertiaryModel] : [])]));
     let emittedAnyText = false;
 
     try {
@@ -188,12 +190,18 @@ async function streamGeminiResponse(
         for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
             const currentModel = modelsToTry[attempt];
             let iterator: AsyncIterator<any> | null = null;
+            let attemptEmitted = false;
             try {
                 if (attempt > 0) {
                     const waitMs = 150 * attempt;
                     console.warn(`[Stream Fallback] Attempt ${attempt + 1}/${modelsToTry.length} switching to ${currentModel} after ${waitMs}ms`);
                     if (!res.writableEnded) {
-                        res.write(`data: ${JSON.stringify({ status: 'quota_fallback', model: currentModel })}\n\n`);
+                        // 途中まで出力したテキストがある場合はクライアント側へリセット通知して二重連結を防止
+                        if (emittedAnyText) {
+                            res.write(`data: ${JSON.stringify({ status: 'reset', model: currentModel })}\n\n`);
+                        } else {
+                            res.write(`data: ${JSON.stringify({ status: 'quota_fallback', model: currentModel })}\n\n`);
+                        }
                     }
                     await new Promise(r => setTimeout(r, waitMs));
                 }
@@ -203,17 +211,18 @@ async function streamGeminiResponse(
                 iterator = activeIterator;
 
                 while (true) {
-                    const timeoutMs = emittedAnyText ? STREAM_NEXT_CHUNK_TIMEOUT_MS : STREAM_FIRST_CHUNK_TIMEOUT_MS;
+                    const timeoutMs = attemptEmitted ? STREAM_NEXT_CHUNK_TIMEOUT_MS : STREAM_FIRST_CHUNK_TIMEOUT_MS;
                     const step = await withAttemptTimeout<IteratorResult<any>>(activeIterator.next(), timeoutMs, `${currentModel}_chunk`);
                     if (step.done) break;
                     const text = step.value?.text;
                     if (text && !res.writableEnded) {
+                        attemptEmitted = true;
                         emittedAnyText = true;
                         res.write(`data: ${JSON.stringify({ text })}\n\n`);
                     }
                 }
 
-                if (!emittedAnyText) {
+                if (!attemptEmitted) {
                     throw new Error(`EMPTY_STREAM_${currentModel}`);
                 }
                 lastError = null;
@@ -226,12 +235,11 @@ async function streamGeminiResponse(
                 }
 
                 const willFallback =
-                    !emittedAnyText &&
                     (isRecoverableModelError(error) || String(error?.message || '').startsWith('EMPTY_STREAM')) &&
                     attempt < modelsToTry.length - 1;
 
                 if (willFallback) {
-                    console.warn(`[Stream Retry] Attempt ${attempt + 1} (${currentModel}) failed, falling back:`, error.message || error);
+                    console.warn(`[Stream Retry] Attempt ${attempt + 1} (${currentModel}) failed (emitted=${attemptEmitted}), falling back:`, error.message || error);
                     continue;
                 }
 
@@ -263,7 +271,7 @@ export default async function handler(req: ProxyRequest, res: ProxyResponse): Pr
         const { action, payload } = req.body || {};
         if (action === 'healthCheck') {
             const hasKey = Boolean(resolveApiKey());
-            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.20' });
+            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.21' });
             return;
         }
         
@@ -515,7 +523,7 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
             systemInstruction,
             ...buildThinkingConfig(modelName, ThinkingLevel.LOW)
         }
-    }), CHAT_MODEL, LITE_MODEL);
+    }), CHAT_MODEL, LITE_MODEL, ANALYSIS_MODEL);
 }
 
 async function handleGenerateSummary(payload: { chatHistory: ChatMessage[], aiType: AIType, aiName: string, profile: UserProfile }) {
@@ -762,7 +770,7 @@ ${historyText}
                 },
                 ...buildThinkingConfig(modelName, ThinkingLevel.LOW)
             }
-        }), LITE_MODEL, CHAT_MODEL);
+        }), LITE_MODEL, CHAT_MODEL, ANALYSIS_MODEL);
 
         const rawText = result.text || "";
         let cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();

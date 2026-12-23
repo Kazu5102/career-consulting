@@ -1,11 +1,11 @@
 
-// services/geminiService.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// services/geminiService.ts - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile, FactSummaryData, SuggestionsResponse } from '../types';
 import { evaluateHandoffReadiness, inferHandoffChecklistHeuristically, normalizeHandoffChecklist } from '../config/handoffCriteria.ts';
 import * as directMockService from './mockGeminiService';
 
 const PROXY_API_ENDPOINT = '/api/gemini-proxy';
-const STREAM_CHUNK_TIMEOUT_MS = 30000;
+const STREAM_CHUNK_TIMEOUT_MS = 20000;
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
@@ -151,8 +151,8 @@ async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promi
 
 export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<ReadableStream<StreamUpdate> | null> => {
     try {
-        // サーバー側モデルフォールバック完了を許容する30秒・1試行（無期限待機を防止しつつ安定受信）
-        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 30000, 1);
+        // サーバー側3段階モデル縮退完了を許容する40秒・1試行（無期限待機を防止しつつ安定受信）
+        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 40000, 1);
         const rawStream = response.body;
         if (!rawStream) return null;
 
@@ -176,6 +176,11 @@ export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: 
 
                     try {
                         const parsed = JSON.parse(jsonStr);
+                        if (parsed.status === 'reset') {
+                            // サーバー側で途中切断→別モデル再送に切り替わったため本文バッファをクリア
+                            controller.enqueue({ reset: true });
+                            continue;
+                        }
                         if (parsed.status === 'quota_fallback' && !parsed.text) {
                             // サーバー側のモデル自動縮退時は本文へノイズを混入せずサイレント継続
                             continue;
@@ -241,6 +246,7 @@ export const checkServerStatus = async (): Promise<{status: string; mode?: strin
 
 export interface StreamUpdate {
     text?: string;
+    reset?: boolean;
     error?: { message: string; code?: string; };
 }
 
@@ -301,7 +307,7 @@ export const generateSummaryFromText = async (textToAnalyze: string): Promise<st
 
 export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<SuggestionsResponse> => {
     try {
-        const res = await fetchFromProxy('generateSuggestions', { messages, currentDraft }, false, 20000, 1, signal);
+        const res = await fetchFromProxy('generateSuggestions', { messages, currentDraft }, false, 16000, 2, signal);
         if (res && Array.isArray(res.suggestions) && res.suggestions.length > 0) {
             const handoffChecklist = res.handoffChecklist
                 ? normalizeHandoffChecklist(res.handoffChecklist)
@@ -314,11 +320,13 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
                 handoffChecklist
             };
         }
+        console.warn('[generateSuggestions] Empty proxy result; falling back to mock suggestions.');
         return await directMockService.generateSuggestions(messages, currentDraft, signal);
     } catch (e: any) {
         if (signal?.aborted || (e instanceof DOMException && e.name === 'AbortError')) {
             throw e; // キャンセル時は呼び出し元で認知させる
         }
+        console.warn('[generateSuggestions] Proxy failed; falling back to mock suggestions:', e?.message || e);
         return await directMockService.generateSuggestions(messages, currentDraft, signal);
     }
 };

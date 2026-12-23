@@ -1,7 +1,7 @@
 
 // constants.ts
-// v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
-export const APP_VERSION = "7.20";
+// v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
+export const APP_VERSION = "7.21";
 
 /**
  * AI Service Configuration
@@ -14,8 +14,8 @@ export const AI_CONFIG = {
     ANALYSIS_MODEL: 'gemini-4-hydrogen',
     // 補助・フォールバック用: 低遅延モデル (Gemini 3.5 Flash Lite)
     LITE_MODEL: 'gemini-3.5-flash-lite',
-    // ストリーミング接続およびチャンク待機タイムアウト（ミリ秒）
-    STREAM_TIMEOUT: 30000,
+    // ストリーミング接続および3段階モデル縮退待機上限（ミリ秒）
+    STREAM_TIMEOUT: 40000,
 };
 
 // Feature Toggles (機能の有効/無効の切り替えスイッチ。本番環境への移行時に使用)

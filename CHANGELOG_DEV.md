@@ -2,6 +2,23 @@
 
 本ドキュメントは、システム内部の技術的変更、アルゴリズム修正、リファクタリング、プロンプト調整、セキュリティ強化等の詳細ログを記録するものです。
 
+## [Ver 7.21] - 2026-12-22
+### 3段階モデル縮退・途中切断救済・モック品質改善
+- **3段階モデル縮退と途中切断救済（`api/gemini-proxy.ts`, `constants.ts`）**:
+  - `fetchGeminiWithRetry` と `streamGeminiResponse` に第3候補モデル（`tertiaryModel`）を追加し、対話を `gemini-helium` → `gemini-3.5-flash-lite` → `gemini-4-hydrogen`、HINT生成を `gemini-3.5-flash-lite` → `gemini-helium` → `gemini-4-hydrogen` へ拡充。
+  - 最悪待ち時間抑制のためタイムアウトをタイト化（init/first: `12s`, next: `15s`, non-stream: `20s`, client stream: `40s`）。
+  - ストリーミング途中切断（`503 UNAVAILABLE` 等）時も `status: 'reset'` 通知により二重連結を防ぎつつ次モデルで再送できるよう改修。
+- **クライアント側リトライ・リセット制御（`services/geminiService.ts`, `views/UserView.tsx`）**:
+  - `StreamUpdate.reset` による本文バッファクリアを実装。
+  - 実APIエラー時、モックへ落とす前に600ms待機して実APIを1回自動再試行するよう強化。`generateSuggestions` もリトライ回数を `2` に増やし、フォールバック時に `console.warn` を出力。
+- **モック重複ループ・助詞崩れ修正（`services/mockGeminiService.ts`）**:
+  - `isDuplicate` 時の固定定型文を4パターンのバリエーション配列へ変更し、未使用候補を優先選出。
+  - `cleanDraft` で末尾助詞（`を`/`が`/`に`/`は`/`で`/`と`/`の`/`も`/`へ` 等）を除去し、助詞を含む長文フレーズには不自然な文字列連結を行わず自然なHINTを返すよう修正。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.21 へ完全同期。
+
+---
+
 ## [Ver 7.20] - 2026-12-22
 ### 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 - **対話プロンプト刷新（`api/gemini-proxy.ts`）**:

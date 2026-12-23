@@ -1,9 +1,9 @@
-// server.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+// server.ts - v7.21 - 2026-12-22 - 3段階モデル縮退・途中切断救済・モック品質改善
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-export const SERVER_VERSION = '7.20';
+export const SERVER_VERSION = '7.21';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
