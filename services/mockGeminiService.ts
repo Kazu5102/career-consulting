@@ -1,8 +1,9 @@
-// services/mockGeminiService.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
-import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData } from '../types';
+// services/mockGeminiService.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, MessageAuthor, UserProfile, FactSummaryData, SuggestionsResponse } from '../types';
+import { evaluateHandoffReadiness, inferHandoffChecklistHeuristically } from '../config/handoffCriteria.ts';
 import { StreamUpdate } from './geminiService';
 
-export const VERSION = "7.13";
+export const VERSION = "7.20";
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
@@ -765,7 +766,7 @@ export const performSkillMatching = async (conversations: StoredConversation[]):
     return sampleSkillMatchingResult;
 };
 
-export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
+export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<SuggestionsResponse> => {
     if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
     }
@@ -778,7 +779,8 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
     const lastAiMsg = [...messages].reverse().find(m => m.author === MessageAuthor.AI || (m.author as string) === 'model');
     const lastAiText = lastAiMsg ? lastAiMsg.text : '';
     const userMsgCount = messages.filter(m => m.author === MessageAuthor.USER || (m.author as string) === 'user').length;
-    const calcReadiness = Math.min(0.2 + (userMsgCount * 0.08), 0.85);
+    const handoffChecklist = inferHandoffChecklistHeuristically(messages);
+    const calcReadiness = evaluateHandoffReadiness(handoffChecklist, userMsgCount).readinessScore;
 
     if (currentDraft && currentDraft.trim().length > 0) {
         const rawDraft = currentDraft.trim();
@@ -1027,7 +1029,8 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
 
         return { 
             suggestions: dynamicSuggestions.slice(0, 4), 
-            readinessScore: calcReadiness 
+            readinessScore: calcReadiness,
+            handoffChecklist
         };
     }
 
@@ -1045,7 +1048,8 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
                     '人から喜ばれたり感謝された経験',
                     'パッとは思いつかないので一緒に探したい'
                 ],
-                readinessScore: calcReadiness
+                readinessScore: calcReadiness,
+                handoffChecklist
             };
         }
 
@@ -1058,26 +1062,27 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
                     '人の相談に乗って安心してもらえたこと',
                     '自分の強みがわからないので教えてほしい'
                 ],
-                readinessScore: calcReadiness
+                readinessScore: calcReadiness,
+                handoffChecklist
             };
         }
 
         if (aiText.includes('？') || aiText.includes('?')) {
             if (aiText.includes('状況') || aiText.includes('教えて')) {
-                return { suggestions: ['現状を詳しく話す', '特に変わりはない', '少し整理したい'], readinessScore: calcReadiness };
+                return { suggestions: ['現状を詳しく話す', '特に変わりはない', '少し整理したい'], readinessScore: calcReadiness, handoffChecklist };
             }
             if (aiText.includes('どう') || aiText.includes('いかが')) {
-                return { suggestions: ['そう思う', '違う気がする', 'わからない', '考え中...'], readinessScore: calcReadiness };
+                return { suggestions: ['そう思う', '違う気がする', 'わからない', '考え中...'], readinessScore: calcReadiness, handoffChecklist };
             }
-            return { suggestions: ['はい', 'いいえ', 'どちらとも言えない', '詳しく話したい'], readinessScore: calcReadiness };
+            return { suggestions: ['はい', 'いいえ', 'どちらとも言えない', '詳しく話したい'], readinessScore: calcReadiness, handoffChecklist };
         }
 
         if (aiText.includes('ですね') || aiText.includes('ますよ') || aiText.includes('ワン！')) {
-            return { suggestions: ['聞いてくれてありがとう', '実はもっと話したいことが...', '次のステップに進みたい', '安心した'], readinessScore: calcReadiness };
+            return { suggestions: ['聞いてくれてありがとう', '実はもっと話したいことが...', '次のステップに進みたい', '安心した'], readinessScore: calcReadiness, handoffChecklist };
         }
 
         if (aiText.includes('整理') || aiText.includes('まとめ')) {
-            return { suggestions: ['お願いします', 'もう少し話してから', '今日はここで終わりたい'], readinessScore: calcReadiness };
+            return { suggestions: ['お願いします', 'もう少し話してから', '今日はここで終わりたい'], readinessScore: calcReadiness, handoffChecklist };
         }
     }
 
@@ -1088,7 +1093,8 @@ export const generateSuggestions = async (messages: ChatMessage[], currentDraft?
             '自分の強みや適性を知りたい', 
             'まずは気持ちを整理したい'
         ],
-        readinessScore: calcReadiness
+        readinessScore: calcReadiness,
+        handoffChecklist
     };
 };
 

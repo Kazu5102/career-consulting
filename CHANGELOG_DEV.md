@@ -2,6 +2,104 @@
 
 本ドキュメントは、システム内部の技術的変更、アルゴリズム修正、リファクタリング、プロンプト調整、セキュリティ強化等の詳細ログを記録するものです。
 
+## [Ver 7.20] - 2026-12-22
+### 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+- **対話プロンプト刷新（`api/gemini-proxy.ts`）**:
+  - 従来の `choiceRule`（本文への番号付き選択肢・番号復唱の強制）を廃止し、`dialogueRule` へ置き換え。人間・通常わんこ・虎徹のすべてで、共感＋1つの自然な問いかけのみを出力し、選択メニューと機械的な番号復唱を禁止。
+  - `handleGenerateSuggestions` のプロンプトを強化し、本文に選択肢がない前提で直前の問いかけへそのままタップ回答できる異なる3視点の一人称HINT（25文字以内目安・番号なし）を出力。
+- **応答後処理の刷新（`views/UserView.tsx`）**:
+  - 本文からの選択肢抽出による `generateSuggestions` スキップを廃止し、毎ターン `AbortController` 制御付きで `generateSuggestions` を実行してHINT候補と引き継ぎ基準チェックリスト（必須3＋補助2）を精密更新。失敗時のみ `extractSuggestionsFromAiText` へ安全フォールバック。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.20 へ完全同期。
+
+---
+
+## [Ver 7.19] - 2026-12-22
+### 人間パートナー「SARA」「KEN」追加＆ID名前ベース統一
+- **画像アセット生成（`public/assets/avatars/{sara,ken}_*.png` 計10枚）**:
+  - `SARA`（`public/assets/aistudio/_______b0036f68.png`）および `KEN`（`public/assets/aistudio/_______877a23a8.png`）より、各5表情（`neutral`, `happy`, `curious`, `thinking`, `reassure`）を外周flood-fill＋連結成分抽出で 512×512 PNG（純白背景 `#FFFFFF`）化。`!`・`?`・集中線・薄ミント背景・文字・隣接断片を完全除去。
+- **ID名前ベース統一とデータ駆動化（`types.ts`, `config/aiAssistants.ts`, `components/AIAvatar.tsx`, `views/AvatarSelectionView.tsx`, `data/sampleData.ts`）**:
+  - `human_female_1` → `human_mina`、`human_male_1` → `human_ban` へ正規化し、`human_sara`（`rose`）・`human_ken`（`emerald`）を追加（人間4名均等各25%＋わんこ7頭＝全11体すべて5表情画像連動）。
+  - `LEGACY_HUMAN_ID_MAP`（`config/aiAssistants.ts`）および `LEGACY_KEY_ALIASES`（`components/AIAvatar.tsx`）で旧ID互換を維持。
+  - `AIAssistant.accent` と `humanThemeMap` により `AvatarSelectionView.tsx` の人間カード配色・バッジを完全データ駆動化。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.19 へ完全同期。
+
+---
+
+## [Ver 7.18] - 2026-12-22
+### わんこパートナーID正規化・旧ID互換・抽選設定一元化
+- **型定義の拡張（`types.ts`）**:
+  - `AIAssistant` に `breed`, `tier`（`'regular' | 'special'`）, `selectionProbability`, `hasPopOut` を任意フィールドとして追加。
+- **わんこID完全正規化（`config/aiAssistants.ts`, `components/AIAvatar.tsx`, `data/sampleData.ts`）**:
+  - 過去の枠流用による犬種とIDのねじれを解消するため、全7頭を名前ベースID（`dog_mochi`, `dog_coco`, `dog_sora`, `dog_leo`, `dog_maron`, `dog_biscuit`, `dog_kotetsu`）に統一。
+  - `LEGACY_DOG_ID_MAP`（`config/aiAssistants.ts`）および `LEGACY_DOG_KEY_ALIASES`（`components/AIAvatar.tsx`）で旧ID（`dog_shiba_1`, `dog_poodle_1`, `dog_corgi_1`, `dog_retriever_1`, `dog_husky_1`, `dog_pug_1`）の描画互換性を維持。
+  - `data/sampleData.ts` のサンプルデータを `dog_mochi` / `dog_coco` へ更新。
+- **抽選・表示のデータ駆動化（`views/AvatarSelectionView.tsx`）**:
+  - `dog_kotetsu` のハードコードを廃止し、`tier === 'special'` / `selectionProbability` / `hasPopOut` に基づく抽選・立体ポップアウト・プレミアムバッジ表示へ整理（確率配分は通常6枠計85%＋虎徹15%を維持）。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.18 へ完全同期。
+
+---
+
+## [Ver 7.17] - 2026-12-22
+### フレンチブルドッグ「ビスケット」5表情アバター追加
+- **画像アセット生成（`public/assets/avatars/biscuit_*.png`）**:
+  - 添付デザインシート（`public/assets/aistudio/________________________b48ed58b.png`）の2段目顔アップ群に対し、行全体の連結成分解析および外周flood-fillによる背景除去を実施し、`?` 吹き出し・`ZZZ`・黄色集中線・罫線を除去した 512×512 PNG（純白背景 `#FFFFFF`）5枚を生成。
+  - 表情割り当て: `neutral`（左1正面微笑み）、`happy`（左2満面の笑顔）、`curious`（左4首かしげ）、`thinking`（左5上向き思案）、`reassure`（右端寝顔）。
+- **アバター・パートナー登録（`components/AIAvatar.tsx`, `config/aiAssistants.ts`）**:
+  - `BISCUIT_AVATAR_IMAGES`、`BISCUIT_FRAMING`、`BiscuitImageAvatar`、`case 'dog_biscuit':` を追加。
+  - `ASSISTANTS` の通常わんこ枠に6頭目 `dog_biscuit`（「ビスケット」）を追加し、全9体（人間2名＋通常わんこ6頭85%・各約14.2%＋特別枠 虎徹15%）すべて5表情画像連動アバターの構成に更新。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.17 へ完全同期。
+
+---
+
+## [Ver 7.16] - 2026-12-22
+### 「もち」ひらがな表記統一・不要な旧SVGアバター削除整理
+- **表記統一（`config/aiAssistants.ts`, `components/AIAvatar.tsx`）**:
+  - `dog_shiba_1`（柴犬）のタイトル・名前候補・`MochiImageAvatar` の `name` を「モチ」からひらがな「もち」へ統一。
+- **旧SVGアバター削除・コードスリム化（`components/AIAvatar.tsx`, `config/aiAssistants.ts`, `views/AvatarSelectionView.tsx`, `data/sampleData.ts`）**:
+  - 選択画面に表示されていなかった旧SVGパートナー5枠（`human_female_2`, `human_male_2`, `human_female_3`, `human_male_3`, `dog_pug_1`）を登録リストから削除し、全8枠（人間2名＋わんこ6匹）すべてを5表情画像連動アバターへ統一。
+  - `components/AIAvatar.tsx` から未使用のSVG描画ヘルパー・旧SVGコンポーネント・未使用エイリアスラッパーを削除。過去の保存データ互換のため、`default` 分岐で `dog_*` は `MochiImageAvatar`、その他は `MinaImageAvatar` へ安全にフォールバック。
+  - `views/AvatarSelectionView.tsx` の旧SVG用分岐（`IMAGE_HUMAN_IDS`, `isImageHuman`, `isImageDog`）を削除しシンプル化。
+  - `data/sampleData.ts` の `human_female_2` を `human_female_1` へ更新。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.16 へ完全同期。
+
+---
+
+## [Ver 7.15] - 2026-12-22
+### 案A: キャリアコンサルタント引き継ぎ基準（必須3項目＋補助2項目）一元管理設定の実装
+- **単一設定ファイルの新設（`config/handoffCriteria.ts`）**:
+  - 必須3項目（`theme`: 相談テーマ、`situation`: 現状・背景、`values`: 感情・価値観）および補助2項目（`constraints`: 希望・制約、`specificity`: 本人の言葉の具体性）を `HANDOFF_CRITERIA` として一元定義。
+  - `HANDOFF_RULES`（`MIN_USER_MESSAGES_FOR_READY: 2`, `HIGHLIGHT_OPTIONAL_MET_COUNT: 1`, `SAFETY_NET_USER_MESSAGES: 12`, `EVALUATION_HISTORY_WINDOW: 20`）と `HANDOFF_UI_LABELS`、プロンプト自動生成（`buildHandoffCriteriaPromptSection`）、セッション内マージ・評価関数（`mergeHandoffChecklist`, `evaluateHandoffReadiness`）、ローカル簡易推定（`inferHandoffChecklistHeuristically`）を実装。
+- **AI判定・モック・型定義の同期（`types.ts`, `api/gemini-proxy.ts`, `services/geminiService.ts`, `services/mockGeminiService.ts`, `services/index.ts`）**:
+  - `handleGenerateSuggestions` の評価対象履歴を直近6件から `20` 件（`EVALUATION_HISTORY_WINDOW`）へ拡大し、レスポンススキーマに `handoffChecklist` を追加。`readinessScore` は必須70%・補助30%の重み付けで `evaluateHandoffReadiness` から一貫算出。
+- **チャットUI連動（`views/UserView.tsx`, `components/ActionFooter.tsx`）**:
+  - 固定回数（`msgCount >= 4` / `8` / `10` / `15`）および `msgCount * 0.1` の簡易スコア判定を廃止し、`handoffChecklist` に基づいて下部緑ボタン有効化・ハイライト・「ここまでの話をまとめる」チップ表示位置を連動。
+  - `ActionFooter` に必須充足数・あと確認する項目の控えめなガイド表示を追加（ラベルも `config/handoffCriteria.ts` から参照）。
+  - 会話終了時のチェックリスト初期化および中断セッション再開時の再推定を実装。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `config/handoffCriteria.ts`, `components/AIAvatar.tsx`, `components/ActionFooter.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.15 へ完全同期。
+
+---
+
+## [Ver 7.14] - 2026-12-22
+### Geminiストリーミング初回タイムアウト解消・モデル設定最新化
+- **モデル構成の最新化（`api/gemini-proxy.ts`, `constants.ts`）**:
+  - 対話用 `CHAT_MODEL` を高速応答モデル `gemini-helium` へ変更し、`buildThinkingConfig` に `gemini-helium` 対応を追加。
+  - 補助・フォールバック用 `LITE_MODEL` を現行有効モデル `gemini-3.5-flash-lite` へ更新（旧 `gemini-3.1-flash-lite` を廃止）。
+  - 分析用 `ANALYSIS_MODEL` は `gemini-4-hydrogen` を維持し、タイムアウト時の安定フォールバックを確保。
+- **サーバー・クライアント間のタイムアウト整合性改善（`api/gemini-proxy.ts`, `services/geminiService.ts`）**:
+  - サーバー側 `streamGeminiResponse` のタイムアウトを定数化し、初回接続・初回チャンクを `20000ms`、後続チャンクを `25000ms`、非ストリーム生成を `25000ms` へ拡張。
+  - クライアント側 `STREAM_CHUNK_TIMEOUT_MS` および `getStreamingChatResponse` 接続タイムアウトを `30000ms`、`fetchStreamAndAccumulateJSON` を `50000ms`（チャンク `35000ms`）、`generateSummary` を `45000ms`、`generateSuggestions` を `20000ms` へ整合化。
+  - `withAttemptTimeout` / `readChunkWithTimeout` の遅延Reject保護（`.catch(() => {})`）および中断ストリームの `iterator.return()` クリーンアップを追加し、フォールバック可能な初回リトライは `console.warn` へ整理。
+- **全体バージョン同期**:
+  - `constants.ts`, `metadata.json`, `App.tsx`, `types.ts`, `views/UserView.tsx`, `views/AdminView.tsx`, `views/AvatarSelectionView.tsx`, `config/aiAssistants.ts`, `components/AIAvatar.tsx`, `components/ChatInput.tsx`, `components/MessageBubble.tsx`, `services/mockGeminiService.ts`, `services/geminiService.ts`, `services/index.ts`, `api/gemini-proxy.ts`, `server.ts`, `SYSTEM_SPECIFICATION.md`, `AI_MIGRATION_GUIDE.md` を Ver 7.14 へ完全同期。
+
+---
+
 ## [Ver 7.13] - 2026-11-29
 ### 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
 - **`kotetsu_neutral.png` の透過RGBA化と精密切り出し（`/public/assets/avatars/kotetsu_neutral.png`）**:

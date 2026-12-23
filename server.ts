@@ -1,9 +1,9 @@
-// server.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// server.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-export const SERVER_VERSION = '7.13';
+export const SERVER_VERSION = '7.20';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -2,9 +2,9 @@
   "requestFramePermissions": [
     "microphone"
   ],
-  "name": "Career Consulting_7.13",
-  "description": "Secure AI Architecture v7.13: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装",
-  "version": "7.13",
+  "name": "Career Consulting_7.20",
+  "description": "Secure AI Architecture v7.20: 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行",
+  "version": "7.20",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

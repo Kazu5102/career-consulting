@@ -1,5 +1,5 @@
 
-// components/ChatInput.tsx - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// components/ChatInput.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import React, { useState, useEffect, useRef } from 'react';
 import { AIType } from '../types';
 import SendIcon from './icons/SendIcon';

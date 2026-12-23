@@ -1,7 +1,7 @@
 
-// views/UserView.tsx - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// views/UserView.tsx - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { ChatMessage, MessageAuthor, StoredConversation, AIType, UserProfile } from '../types';
+import { ChatMessage, MessageAuthor, StoredConversation, AIType, UserProfile, HandoffChecklist } from '../types';
 import { getStreamingChatResponse, generateSummary, generateSuggestions } from '../services/index';
 import * as directMockService from '../services/mockGeminiService';
 import * as conversationService from '../services/conversationService';
@@ -18,6 +18,15 @@ import UserDashboard from '../components/UserDashboard';
 import ActionFooter from '../components/ActionFooter';
 import SuggestionChips from '../components/SuggestionChips';
 import { ASSISTANTS } from '../config/aiAssistants';
+import {
+  HANDOFF_RULES,
+  HANDOFF_UI_LABELS,
+  HandoffEvaluation,
+  createEmptyHandoffChecklist,
+  evaluateHandoffReadiness,
+  inferHandoffChecklistHeuristically,
+  mergeHandoffChecklist,
+} from '../config/handoffCriteria.ts';
 
 interface UserViewProps {
   userId: string;
@@ -187,7 +196,7 @@ const extractSuggestionsFromAiText = (text: string): string[] => {
 };
 
 const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
-  const VERSION = "7.13";
+  const VERSION = "7.20";
   const [isSummaryHighlighted, setIsSummaryHighlighted] = useState<boolean>(false);
   const [view, setView] = useState<UserViewMode>('loading');
   const [userConversations, setUserConversations] = useState<StoredConversation[]>([]);
@@ -202,6 +211,8 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
   const [isTyping, setIsTyping] = useState<boolean>(false); 
   const [isConsultationReady, setIsConsultationReady] = useState<boolean>(false);
   const [consultationReadiness, setConsultationReadiness] = useState<number>(0);
+  const [handoffChecklist, setHandoffChecklist] = useState<HandoffChecklist>(createEmptyHandoffChecklist);
+  const handoffChecklistRef = useRef<HandoffChecklist>(createEmptyHandoffChecklist());
   const [aiName, setAiName] = useState<string>('');
   const [aiType, setAiType] = useState<AIType>('dog');
   const [aiAvatarKey, setAiAvatarKey] = useState<string>('');
@@ -281,14 +292,22 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
     suggestAbortControllerRef.current = controller;
     isSuggestingRef.current = true;
 
-    generateSuggestions(historyMessages.slice(-4), undefined, controller.signal)
+    generateSuggestions(historyMessages.slice(-HANDOFF_RULES.EVALUATION_HISTORY_WINDOW), undefined, controller.signal)
       .then(resp => {
         if (controller.signal.aborted) return;
         const fetched = resp?.suggestions?.length ? resp.suggestions : [];
+        if (resp?.handoffChecklist) {
+          const mergedChecklist = mergeHandoffChecklist(handoffChecklistRef.current, resp.handoffChecklist);
+          const userCount = historyMessages.filter(m => m.author === MessageAuthor.USER).length;
+          const evalResult = evaluateHandoffReadiness(mergedChecklist, userCount);
+          handoffChecklistRef.current = mergedChecklist;
+          setHandoffChecklist(mergedChecklist);
+          consultationReadinessRef.current = evalResult.readinessScore;
+          setConsultationReadiness(evalResult.readinessScore);
+          setIsConsultationReady(evalResult.isReady);
+          setIsSummaryHighlighted(evalResult.isHighlighted);
+        }
         if (fetched.length > 0) {
-          const score = resp.readinessScore || 0;
-          consultationReadinessRef.current = score;
-          setConsultationReadiness(score);
           baseSuggestionsRef.current = fetched;
           setBaseSuggestions(fetched);
           setSuggestions(fetched);
@@ -412,11 +431,36 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
   };
 
     /**
-     * 対話の心理フェーズに基づいてサジェストを動的に配置する
+     * 引き継ぎ基準（config/handoffCriteria.ts）に基づいてチェックリストを更新・評価する
      */
-    const mergeSuggestionsByPhase = useCallback((baseSuggestions: string[], readiness: number) => {
+    const updateHandoffStatus = useCallback((
+        nextChecklist: Partial<HandoffChecklist> | undefined,
+        historyMessages: ChatMessage[]
+    ): HandoffEvaluation => {
+        const merged = mergeHandoffChecklist(handoffChecklistRef.current, nextChecklist);
+        const msgCount = historyMessages.filter(m => m.author === MessageAuthor.USER).length;
+        const evaluation = evaluateHandoffReadiness(merged, msgCount);
+
+        handoffChecklistRef.current = merged;
+        setHandoffChecklist(merged);
+        consultationReadinessRef.current = evaluation.readinessScore;
+        setConsultationReadiness(evaluation.readinessScore);
+        if (evaluation.isReady) {
+            setIsConsultationReady(true);
+        }
+        if (evaluation.isHighlighted) {
+            setIsSummaryHighlighted(true);
+        }
+        return evaluation;
+    }, []);
+
+    /**
+     * 対話の引き継ぎ基準充足状況（案A: 必須3項目＋補助2項目）に基づいてサジェストを動的に配置する
+     */
+    const mergeSuggestionsByPhase = useCallback((baseSuggestions: string[], evaluationOverride?: HandoffEvaluation) => {
         const msgCount = messages.filter(m => m.author === MessageAuthor.USER).length;
-        const summaryLabel = readiness >= 0.9 || msgCount >= 15 ? "✨ ここまでの話をまとめる" : "ここまでの話をまとめる";
+        const evalResult = evaluationOverride || evaluateHandoffReadiness(handoffChecklistRef.current, msgCount);
+        const summaryLabel = evalResult.isHighlighted ? HANDOFF_UI_LABELS.CHIP_HIGHLIGHTED : HANDOFF_UI_LABELS.CHIP_READY;
         
         // 機械的な定型ゴミ句をサニタイズ除外（v6.94 A案）
         const sanitized = baseSuggestions.filter(s => {
@@ -430,19 +474,12 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
 
         let result = [...sanitized];
         
-        // 統合期 (Phase 3): 内省が非常に深い、または15回以上の対話
-        // 情報を十分に集約できたと判断できて以降は、常時HINTのTOPに出現！
-        if (readiness >= 0.85 || msgCount >= 15) {
+        // 充実状態（必須3項目＋補助1項目以上）: 常時HINTの先頭に強調表示
+        if (evalResult.isHighlighted) {
             result = [summaryLabel, ...result];
         }
-        // 収束期 (Phase 2): 10回以上の対話
-        // 最初のうちは、選択の最後（末尾）
-        else if (readiness >= 0.7 || msgCount >= 10) {
-            result.push(summaryLabel);
-        }
-        // 探索期後半 (Phase 1): 8回以上の対話
-        // 最初のうちは、選択の最後（末尾）
-        else if (readiness >= 0.5 || msgCount >= 8) {
+        // 引き継ぎOK（必須3項目充足）または安全網（一定発話数到達）: 末尾に表示
+        else if (evalResult.isChipVisible) {
             result.push(summaryLabel);
         }
         
@@ -516,32 +553,25 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 const controller = new AbortController();
                 suggestAbortControllerRef.current = controller;
 
-                const recentMessages = messages.slice(-4);
+                const evalMessages = messages.slice(-HANDOFF_RULES.EVALUATION_HISTORY_WINDOW);
                 
-                generateSuggestions(recentMessages, draft, controller.signal)
+                generateSuggestions(evalMessages, draft, controller.signal)
                     .then(resp => {
                         if (controller.signal.aborted) return;
                         if (resp && resp.suggestions && resp.suggestions.length > 0) {
-                            const score = resp.readinessScore || 0;
-                            consultationReadinessRef.current = score;
-                            setConsultationReadiness(score);
-                            const merged = mergeSuggestionsByPhase(resp.suggestions, score);
+                            const evalResult = updateHandoffStatus(resp.handoffChecklist, messages);
+                            const merged = mergeSuggestionsByPhase(resp.suggestions, evalResult);
                             baseSuggestionsRef.current = merged;
                             setBaseSuggestions(merged);
                             setSuggestions(merged);
                             setSuggestionsVisible(true);
-                            
-                            if (score >= 0.85) {
-                                setIsConsultationReady(true);
-                                setIsSummaryHighlighted(true);
-                            }
                         }
                     })
                     .catch((err) => {
                         if (controller.signal.aborted || err?.name === 'AbortError') return;
                         const instantFallback = matchInstantKeywords(draft);
                         const fallbackList = instantFallback || (baseSuggestionsRef.current.length > 0 ? baseSuggestionsRef.current : FALLBACK_SUGGESTIONS);
-                        const merged = mergeSuggestionsByPhase(fallbackList, consultationReadinessRef.current);
+                        const merged = mergeSuggestionsByPhase(fallbackList);
                         setSuggestions(merged);
                         setSuggestionsVisible(merged.length > 0);
                     })
@@ -605,54 +635,51 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
           else setAiMood('neutral');
       }
 
-      const msgCount = currentMessages.filter(m => m.author === MessageAuthor.USER).length;
-      if (msgCount >= 4) setIsConsultationReady(true);
+      // 現在の対話履歴からローカル簡易チェックリストを即時更新（API省略ターンでも進捗を正確に追跡）
+      const heuristicEval = updateHandoffStatus(inferHandoffChecklistHeuristically(currentMessages), currentMessages);
       
       if (onboardingStep >= 6) {
-          // AI応答テキストから直接選択肢（①やっていて心地よいこと、1️⃣ これまでの体験 等）を動的抽出
-          const extractedFromText = extractSuggestionsFromAiText(aiText);
-          if (extractedFromText.length > 0) {
-              setBaseSuggestions(extractedFromText);
-              setSuggestions(extractedFromText);
-              setSuggestionsVisible(true);
-              // 選択肢抽出済みターンでは冗長なサジェストAPI呼び出しを省略しサーバー負荷・クォータ消費を半減
-              const estimatedReadiness = Math.min(0.9, Number((msgCount * 0.1).toFixed(2)));
-              setConsultationReadiness(estimatedReadiness);
-              if (estimatedReadiness >= 0.85) {
-                  setIsConsultationReady(true);
-                  setIsSummaryHighlighted(true);
-              }
-          } else {
-              // AI側が選択肢を出していないオープンな質問時のみ補助HINT APIを実行
-              setSuggestionsVisible(false);
-              isSuggestingRef.current = true; // 案X: ブロック開始
-              const recentMessages = currentMessages.slice(-4);
-              
-              generateSuggestions(recentMessages)
-                .then(resp => {
-                    const fetchedSuggestions = resp && resp.suggestions && resp.suggestions.length > 0 ? resp.suggestions : [];
-                    const score = resp.readinessScore || 0;
-                    setConsultationReadiness(score);
-                    
-                    if (fetchedSuggestions.length > 0) {
-                        const merged = mergeSuggestionsByPhase(fetchedSuggestions, score);
-                        setBaseSuggestions(merged);
-                        setSuggestions(merged);
-                        setSuggestionsVisible(true);
-                    }
-                    
-                    if (score >= 0.85) {
-                        setIsConsultationReady(true);
-                        setIsSummaryHighlighted(true);
-                    }
-                })
-                .catch(() => {
-                    // エラー時は非表示を維持
-                })
-                .finally(() => {
-                    isSuggestingRef.current = false; // 案X: ブロック解除
-                });
+          // 本文には選択肢を含めず、毎ターン専用APIでHINT候補＋引き継ぎ基準チェックリストを精密更新
+          setSuggestionsVisible(false);
+          if (suggestAbortControllerRef.current) {
+              suggestAbortControllerRef.current.abort();
           }
+          const controller = new AbortController();
+          suggestAbortControllerRef.current = controller;
+          isSuggestingRef.current = true;
+          const evalMessages = currentMessages.slice(-HANDOFF_RULES.EVALUATION_HISTORY_WINDOW);
+          
+          generateSuggestions(evalMessages, undefined, controller.signal)
+            .then(resp => {
+                if (controller.signal.aborted) return;
+                const fetchedSuggestions = resp && resp.suggestions && resp.suggestions.length > 0 ? resp.suggestions : [];
+                const evalResult = updateHandoffStatus(resp?.handoffChecklist, currentMessages);
+                
+                const fallbackExtracted = fetchedSuggestions.length === 0 ? extractSuggestionsFromAiText(aiText) : [];
+                const finalSuggestions = fetchedSuggestions.length > 0 ? fetchedSuggestions : fallbackExtracted;
+                if (finalSuggestions.length > 0) {
+                    const merged = mergeSuggestionsByPhase(finalSuggestions, evalResult);
+                    setBaseSuggestions(merged);
+                    setSuggestions(merged);
+                    setSuggestionsVisible(true);
+                }
+            })
+            .catch(() => {
+                if (controller.signal.aborted) return;
+                // API失敗時のみ本文抽出（旧履歴等）またはローカルヒントへフォールバック
+                const fallbackExtracted = extractSuggestionsFromAiText(aiText);
+                if (fallbackExtracted.length > 0) {
+                    const merged = mergeSuggestionsByPhase(fallbackExtracted, heuristicEval);
+                    setBaseSuggestions(merged);
+                    setSuggestions(merged);
+                    setSuggestionsVisible(true);
+                }
+            })
+            .finally(() => {
+                if (suggestAbortControllerRef.current === controller) {
+                    isSuggestingRef.current = false;
+                }
+            });
       }
   };
 
@@ -1002,6 +1029,11 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
       setMessages([]); 
       setOnboardingStep(0);
       setIsConsultationReady(false);
+      setIsSummaryHighlighted(false);
+      setConsultationReadiness(0);
+      const resetChecklist = createEmptyHandoffChecklist();
+      handoffChecklistRef.current = resetChecklist;
+      setHandoffChecklist(resetChecklist);
       setHasError(false);
       setAiMood('neutral');
       setCurrentConversationId(0); // Reset after saving
@@ -1051,7 +1083,15 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
                 
                 setView('chatting'); 
                 setOnboardingStep(6); 
-                setIsConsultationReady(c.messages.length >= 4);
+                const resumedChecklist = inferHandoffChecklistHeuristically(c.messages);
+                const resumedUserCount = c.messages.filter(m => m.author === MessageAuthor.USER).length;
+                const resumedEval = evaluateHandoffReadiness(resumedChecklist, resumedUserCount);
+                handoffChecklistRef.current = resumedChecklist;
+                setHandoffChecklist(resumedChecklist);
+                consultationReadinessRef.current = resumedEval.readinessScore;
+                setConsultationReadiness(resumedEval.readinessScore);
+                setIsConsultationReady(resumedEval.isReady);
+                setIsSummaryHighlighted(resumedEval.isHighlighted);
                 restoreSuggestionsFromHistory(c.messages);
             }} 
             userId={userId} 
@@ -1129,7 +1169,7 @@ const UserView: React.FC<UserViewProps> = ({ userId, onSwitchUser }) => {
 
                   <ChatInput onSubmit={handleSendMessage} isLoading={isLoading} isEditing={false} initialText="" clearSignal={inputClearSignal} onCancelEdit={() => {}} onStateChange={handleInputStateChange} aiName={aiName} aiType={aiType} />
                   {onboardingStep >= 6 && <SuggestionChips suggestions={suggestions} onSuggestionClick={handleSendMessage} isVisible={suggestionsVisible && !hasError} />}
-                  {onboardingStep >= 6 && <ActionFooter isReady={isConsultationReady} onSummarize={handleGenerateSummary} onInterrupt={() => setIsInterruptModalOpen(true)} isHighlighted={isSummaryHighlighted} />}
+                  {onboardingStep >= 6 && <ActionFooter isReady={isConsultationReady} onSummarize={handleGenerateSummary} onInterrupt={() => setIsInterruptModalOpen(true)} isHighlighted={isSummaryHighlighted} handoffEvaluation={evaluateHandoffReadiness(handoffChecklist, messages.filter(m => m.author === MessageAuthor.USER).length)} />}
               </div>
             </div>
          </div>}

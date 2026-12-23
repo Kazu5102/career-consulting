@@ -8,7 +8,7 @@ export const sampleConversations: StoredConversation[] = [
     userId: 'user_webdev_123',
     aiName: 'ココ',
     aiType: 'dog',
-    aiAvatar: 'dog_shiba_1',
+    aiAvatar: 'dog_mochi',
     date: new Date('2024-07-28T10:30:00Z').toISOString(),
     messages: [
       { author: MessageAuthor.AI, text: 'こんにちは、ワン！ボクはキャリア相談が得意なアシスタント犬のココです。' },
@@ -53,7 +53,7 @@ export const sampleConversations: StoredConversation[] = [
     userId: 'user_sales_456',
     aiName: '伊藤 健太',
     aiType: 'human',
-    aiAvatar: 'human_male_1',
+    aiAvatar: 'human_ban',
     date: new Date('2024-07-29T14:00:00Z').toISOString(),
     messages: [
       { author: MessageAuthor.AI, text: 'こんにちは。AIキャリアコンサルタントの伊藤です。本日はどうぞよろしくお願いいたします。' },
@@ -96,7 +96,7 @@ export const sampleConversations: StoredConversation[] = [
     userId: 'user_office_789',
     aiName: 'モモ',
     aiType: 'dog',
-    aiAvatar: 'dog_poodle_1',
+    aiAvatar: 'dog_coco',
     date: new Date('2024-07-30T09:15:00Z').toISOString(),
     messages: [
         { author: MessageAuthor.AI, text: 'こんにちは！アシスタント犬のモモだよ！よろしくね！' },
@@ -138,7 +138,7 @@ export const sampleConversations: StoredConversation[] = [
     userId: 'user_webdev_123',
     aiName: '加藤 美咲',
     aiType: 'human',
-    aiAvatar: 'human_female_2',
+    aiAvatar: 'human_mina',
     date: new Date('2024-07-31T11:00:00Z').toISOString(),
     messages: [
       { author: MessageAuthor.AI, text: '加藤です。先日の続きですね。その後、何かお考えに進展はありましたか？' },

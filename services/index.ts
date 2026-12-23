@@ -1,8 +1,8 @@
-// services/index.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// services/index.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import * as realService from './geminiService';
 import * as mockService from './mockGeminiService';
 import { trackApiUsage } from './usageTrackingService';
-import type { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, UserProfile, FactSummaryData } from '../types';
+import type { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, UserProfile, FactSummaryData, SuggestionsResponse } from '../types';
 import { StreamUpdate } from './geminiService';
 
 // Mutable service reference to allow runtime fallback (デフォルトはリアルサービスを優先試行)
@@ -93,7 +93,7 @@ export const performSkillMatching = (conversations: StoredConversation[]): Promi
     return activeService.performSkillMatching(conversations);
 };
 
-export const generateSuggestions = (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
+export const generateSuggestions = (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<SuggestionsResponse> => {
     trackApiUsage(messages.map(m => m.text).join('') + (currentDraft || ''), '');
     return activeService.generateSuggestions(messages, currentDraft, signal);
 };

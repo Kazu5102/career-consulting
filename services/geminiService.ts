@@ -1,18 +1,22 @@
 
-// services/geminiService.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
-import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile, FactSummaryData } from '../types';
+// services/geminiService.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
+import { ChatMessage, StoredConversation, AnalysisData, AIType, TrajectoryAnalysisData, HiddenPotentialData, SkillMatchingResult, GroundingMetadata, UserProfile, FactSummaryData, SuggestionsResponse } from '../types';
+import { evaluateHandoffReadiness, inferHandoffChecklistHeuristically, normalizeHandoffChecklist } from '../config/handoffCriteria.ts';
 import * as directMockService from './mockGeminiService';
 
 const PROXY_API_ENDPOINT = '/api/gemini-proxy';
-const STREAM_CHUNK_TIMEOUT_MS = 12000;
+const STREAM_CHUNK_TIMEOUT_MS = 30000;
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
 const readChunkWithTimeout = async (reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number = STREAM_CHUNK_TIMEOUT_MS): Promise<ReadableStreamReadResult<Uint8Array>> => {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const readPromise = reader.read();
+    // タイムアウト後の遅延rejectによる未処理Promise Rejectionを防止
+    readPromise.catch(() => {});
     try {
         return await Promise.race([
-            reader.read(),
+            readPromise,
             new Promise<ReadableStreamReadResult<Uint8Array>>((_, reject) => {
                 timer = setTimeout(() => {
                     try { reader.cancel(); } catch {}
@@ -87,7 +91,7 @@ async function fetchFromProxy(action: string, payload: any, isStreaming: boolean
 
 // Helper to fetch stream and accumulate text until done
 async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promise<any> {
-    const response = await fetchFromProxy(action, payload, true, 35000, 1);
+    const response = await fetchFromProxy(action, payload, true, 50000, 1);
     
     if (!response.body) throw new Error("No response body");
     const reader = response.body.getReader();
@@ -120,7 +124,7 @@ async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promi
     };
 
     while (true) {
-        const { done, value } = await readChunkWithTimeout(reader, 25000);
+        const { done, value } = await readChunkWithTimeout(reader, 35000);
         if (done) {
             buffer += decoder.decode();
             if (buffer.trim()) {
@@ -147,8 +151,8 @@ async function fetchStreamAndAccumulateJSON(action: string, payload: any): Promi
 
 export const getStreamingChatResponse = async (messages: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<ReadableStream<StreamUpdate> | null> => {
     try {
-        // 初回接続は12秒・1試行に最適化（サーバー側フォールバック＋即モック切替で無期限待機を根絶）
-        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 12000, 1);
+        // サーバー側モデルフォールバック完了を許容する30秒・1試行（無期限待機を防止しつつ安定受信）
+        const response = await fetchFromProxy('getStreamingChatResponse', { messages, aiType, aiName, profile }, true, 30000, 1);
         const rawStream = response.body;
         if (!rawStream) return null;
 
@@ -241,7 +245,7 @@ export interface StreamUpdate {
 }
 
 export const generateSummary = async (chatHistory: ChatMessage[], aiType: AIType, aiName: string, profile?: UserProfile): Promise<string> => {
-    const data = await fetchFromProxy('generateSummary', { chatHistory, aiType, aiName, profile });
+    const data = await fetchFromProxy('generateSummary', { chatHistory, aiType, aiName, profile }, false, 45000, 1);
     return data.text || "";
 };
 
@@ -295,13 +299,19 @@ export const generateSummaryFromText = async (textToAnalyze: string): Promise<st
     }
 };
 
-export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<{ suggestions: string[], readinessScore: number }> => {
+export const generateSuggestions = async (messages: ChatMessage[], currentDraft?: string, signal?: AbortSignal): Promise<SuggestionsResponse> => {
     try {
-        const res = await fetchFromProxy('generateSuggestions', { messages, currentDraft }, false, 15000, 1, signal);
+        const res = await fetchFromProxy('generateSuggestions', { messages, currentDraft }, false, 20000, 1, signal);
         if (res && Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+            const handoffChecklist = res.handoffChecklist
+                ? normalizeHandoffChecklist(res.handoffChecklist)
+                : inferHandoffChecklistHeuristically(messages);
+            const userMsgCount = messages.filter(m => m.author === 'user').length;
+            const evalResult = evaluateHandoffReadiness(handoffChecklist, userMsgCount);
             return {
                 suggestions: res.suggestions,
-                readinessScore: typeof res.readinessScore === 'number' ? res.readinessScore : 0.5
+                readinessScore: evalResult.readinessScore,
+                handoffChecklist
             };
         }
         return await directMockService.generateSuggestions(messages, currentDraft, signal);

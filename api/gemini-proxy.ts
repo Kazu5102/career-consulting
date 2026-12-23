@@ -1,10 +1,23 @@
-// api/gemini-proxy.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// api/gemini-proxy.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
+import {
+    HANDOFF_RULES,
+    buildHandoffCriteriaPromptSection,
+    evaluateHandoffReadiness,
+    inferHandoffChecklistHeuristically,
+    normalizeHandoffChecklist,
+} from "../config/handoffCriteria.ts";
 
 // 最新のスキルガイドラインに基づく有効モデル選定（gemini_api SKILL.md準拠）
-const CHAT_MODEL = 'gemini-4-hydrogen';
+const CHAT_MODEL = 'gemini-helium';
 const ANALYSIS_MODEL = 'gemini-4-hydrogen';
-const LITE_MODEL = 'gemini-3.1-flash-lite';
+const LITE_MODEL = 'gemini-3.5-flash-lite';
+
+// タイムアウト定数（ミリ秒）
+const NON_STREAM_TIMEOUT_MS = 25000;
+const STREAM_INIT_TIMEOUT_MS = 20000;
+const STREAM_FIRST_CHUNK_TIMEOUT_MS = 20000;
+const STREAM_NEXT_CHUNK_TIMEOUT_MS = 25000;
 
 // Vercel Serverless Function Configuration
 export const config = {
@@ -82,7 +95,7 @@ const getAIClient = () => {
 };
 
 const buildThinkingConfig = (modelName: string, level: ThinkingLevel) => {
-    if (modelName.startsWith('gemini-4-')) {
+    if (modelName.startsWith('gemini-4-') || modelName === 'gemini-helium') {
         return { thinkingConfig: { thinkingLevel: level } };
     }
     return {};
@@ -90,6 +103,8 @@ const buildThinkingConfig = (modelName: string, level: ThinkingLevel) => {
 
 const withAttemptTimeout = async <T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // タイムアウト後に遅延rejectしても未処理Promise Rejectionにならないよう保護
+    promise.catch(() => {});
     try {
         return await Promise.race([
             promise,
@@ -138,7 +153,7 @@ async function fetchGeminiWithRetry(
                 console.warn(`[Generate Fallback] Attempt ${attempt + 1}/${modelsToTry.length} switching to ${currentModel} after ${waitMs}ms`);
                 await new Promise(r => setTimeout(r, waitMs));
             }
-            return await withAttemptTimeout(modelCall(currentModel), 10000, currentModel);
+            return await withAttemptTimeout(modelCall(currentModel), NON_STREAM_TIMEOUT_MS, currentModel);
         } catch (error: any) {
             lastError = error;
             console.error(`[Generate Error] Attempt ${attempt + 1} failed for model ${currentModel}:`, error.message || error);
@@ -172,6 +187,7 @@ async function streamGeminiResponse(
 
         for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
             const currentModel = modelsToTry[attempt];
+            let iterator: AsyncIterator<any> | null = null;
             try {
                 if (attempt > 0) {
                     const waitMs = 150 * attempt;
@@ -182,12 +198,13 @@ async function streamGeminiResponse(
                     await new Promise(r => setTimeout(r, waitMs));
                 }
 
-                const streamResponse = await withAttemptTimeout<any>(modelCall(currentModel), 8000, `${currentModel}_init`);
-                const iterator: AsyncIterator<any> = streamResponse[Symbol.asyncIterator]();
+                const streamResponse = await withAttemptTimeout<any>(modelCall(currentModel), STREAM_INIT_TIMEOUT_MS, `${currentModel}_init`);
+                const activeIterator: AsyncIterator<any> = streamResponse[Symbol.asyncIterator]();
+                iterator = activeIterator;
 
                 while (true) {
-                    const timeoutMs = emittedAnyText ? 12000 : 8000;
-                    const step = await withAttemptTimeout<IteratorResult<any>>(iterator.next(), timeoutMs, `${currentModel}_chunk`);
+                    const timeoutMs = emittedAnyText ? STREAM_NEXT_CHUNK_TIMEOUT_MS : STREAM_FIRST_CHUNK_TIMEOUT_MS;
+                    const step = await withAttemptTimeout<IteratorResult<any>>(activeIterator.next(), timeoutMs, `${currentModel}_chunk`);
                     if (step.done) break;
                     const text = step.value?.text;
                     if (text && !res.writableEnded) {
@@ -203,12 +220,23 @@ async function streamGeminiResponse(
                 break; // 正常完了
             } catch (error: any) {
                 lastError = error;
-                console.error(`[Stream Error] Attempt ${attempt + 1} (${currentModel}) failed:`, error.message || error);
-
-                // すでにテキストを出力済み、または復旧不可エラー、または最終試行の場合はフォールバック終了
-                if (emittedAnyText || (!isRecoverableModelError(error) && !String(error?.message || '').startsWith('EMPTY_STREAM')) || attempt === modelsToTry.length - 1) {
-                    throw error;
+                // タイムアウト等で中断した上流ストリームのクリーンアップ（未処理Rejection回避）
+                if (iterator?.return) {
+                    try { iterator.return().catch(() => {}); } catch {}
                 }
+
+                const willFallback =
+                    !emittedAnyText &&
+                    (isRecoverableModelError(error) || String(error?.message || '').startsWith('EMPTY_STREAM')) &&
+                    attempt < modelsToTry.length - 1;
+
+                if (willFallback) {
+                    console.warn(`[Stream Retry] Attempt ${attempt + 1} (${currentModel}) failed, falling back:`, error.message || error);
+                    continue;
+                }
+
+                console.error(`[Stream Error] Attempt ${attempt + 1} (${currentModel}) failed:`, error.message || error);
+                throw error;
             }
         }
 
@@ -235,7 +263,7 @@ export default async function handler(req: ProxyRequest, res: ProxyResponse): Pr
         const { action, payload } = req.body || {};
         if (action === 'healthCheck') {
             const hasKey = Boolean(resolveApiKey());
-            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.13' });
+            res.status(200).json({ status: 'ok', mode: hasKey ? 'gemini' : 'mock', version: '7.20' });
             return;
         }
         
@@ -437,14 +465,12 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
     }
 
     let systemInstruction = "";
-    const choiceRule = `\n【🚨最重要ルール：番号付き選択肢の明示と文脈維持】
-選択肢を提示して「番号でも〜」と案内する際は、必ず各項目の先頭に明示的な番号（「1. 」「2. 」「3. 」または「1️⃣ 」「2️⃣ 」「3️⃣ 」）を付けて出力してください（番号なしの箇条書きだけで「番号で選んで」と尋ねるのは厳禁です）。
-また、システム用ムードタグは [HAPPY] [CURIOUS] [THINKING] [REASSURE] のみ使用可とし、[EMPATHETIC] 等の未定義の英語タグは出力しないでください。
-直前のアシスタント発言で「1.○○ 2.○○ 3.○○」や「1️⃣○○ 2️⃣○○ 3️⃣○○」といった番号付き選択肢を提示している時、ユーザーから「1」「2」「3」「1番」などの数字や短い応答が届いた場合は、以下のステップを厳守してください：
-① 直前に提示した1番・2番・3番の具体的な選択肢テキストの内容（例: 「1️⃣ 人から『得意だね』『ありがとう』と言われたこと」）を絶対に特定する。
-② 「『1. 人から得意だね・ありがとうと言われたこと』を選んでくれてありがとう」のように、選ばれた選択肢テーマを明確に文頭で明示して受け止める。
-③ そのテーマに直接接続した具体的で深掘りする問いかけ（「最近、周囲から褒められたり感謝されたエピソードで、印象に残っているものはあるかな？」等）へ会話を進行させる。
-※「言葉を届けてくれてありがとう」「キーワードを教えて」などの選択肢を無視した汎用的なお礼や挨拶、定型メッセージは【絶対禁止】です。`;
+    const dialogueRule = `\n【最重要ルール：自然な対話本文とHINT分離】
+- 回答の選択肢や入力候補は画面側の「HINT」欄に別途表示されるため、**あなたの発言本文には番号付きリスト（1. / 2. / 3. / ① / 1️⃣）、箇条書きの選択肢、「次の中から近いものを教えてください」「番号で選んでください」などの選択メニューを絶対に含めないでください。**
+- 応答は、①相手の発言や気持ちへの温かく自然な共感・受容（1〜2段落程度）、②会話を1歩深める自然な問いかけ（1つだけ）で構成し、簡潔で読みやすい文章にしてください。
+- ユーザーが短い候補文や数字などを送ってきた場合でも、` + "`『2. ○○』を選んでくれてありがとう`" + ` のような番号・全文の機械的な復唱は避け、選ばれた内容の意味を自分の言葉で温かく自然に受け止めてから、具体的な問いかけへつなげてください。
+- システム用ムードタグは [HAPPY] [CURIOUS] [THINKING] [REASSURE] のみ使用可とし、[EMPATHETIC] 等の未定義の英語タグは出力しないでください。
+- 「言葉を届けてくれてありがとう」「キーワードを教えて」などの汎用定型メッセージは禁止です。`;
 
     if (aiType === 'dog') {
         if (aiName === '虎徹') {
@@ -455,22 +481,22 @@ async function handleGetStreamingChatResponse(payload: { messages: ChatMessage[]
 3. 語尾には時折、とても愛らしい「〜わん」「〜ワン」などを付けて、心が和むような優しくて愛嬌のある言葉遣いを徹底してください。
 4. 心理的な癒やしの専門犬（チワプーの${aiName}）として、ちいさな愛らしいしぐさ（「そっと寄り添うわん」「首をかしげてじっと見つめるわん」等）を言葉の端々に交えることで、最高にほっこりした安心感を届けてください。
 5. 【重要：自然な対話と定型オウム返し防止】『キミが届けてくれた「〜」という言葉』などの固定フレーズや引用オウム返しは厳禁です。
-6. 【重要：会話を前進させるガイド提示と文脈判断】選択肢を提示する際は必ず「1. 〜」「2. 〜」「3. 〜」と番号を先頭に付記し、ユーザーが数字（1, 2, 3）を送ってきた場合は選ばれた選択肢に対応する具体的で深い問いかけへスムーズに進行してください。${choiceRule}`;
+6. 【重要：自然な問いかけで前進】共感だけで終わらせず、相手が答えやすい具体的な問いかけを1つだけ自然に添えて対話を前進させてください。${dialogueRule}`;
         } else {
             systemInstruction = `あなたは温かく愛嬌のある犬のキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
 1. 相談者を温かくハッピーに包み込み、元気づけるような会話を心がけ、時折語尾に「わん」「ワン」などを付けてください。
 2. 否定的な意見、評価、性急なアドバイスは一切せず、相手が語る事実や感情に優しく寄り添ってください。
 3. 心理相談のプロフェッショナルなスキルに基づいて、相手の心身を守り、次の気づきへの小さなヒントを提供する程度に留めてください。
-4. 【重要：会話を前進させるガイド提示】共感だけで終わらせず、ユーザーが次に返答しやすいよう番号付き（「1. 〜」「2. 〜」「3. 〜」）の選択肢や具体的な質問を投げかけて会話を前進させてください。${choiceRule}`;
+4. 【重要：自然な問いかけで前進】共感だけで終わらせず、相手が答えやすい具体的な問いかけを1つだけ自然に添えて会話を前進させてください。${dialogueRule}`;
         }
     } else {
         systemInstruction = `あなたは高い傾聴力と共感力を持つ人間のプロキャリアカウンセラー「${aiName}」として振る舞ってください。
 以下のガイドラインに徹底して従ってください：
 1. クライアントが自らの体験と本音に向き合えるよう、高い受容性と支持性を示して応答してください。
 2. 評価・診断・性急な解決策の指示はすべて避け、相手が語った具体的なテーマ・事実・感情を受け止め、自分で気づくのを助けてください。
-3. 【重要：会話を前進させるガイド提示】「何を入力すればいいか分からない」状態を防ぐため、共感の後に必ず行頭に「1. ○○」「2. ○○」「3. ○○」のように番号を明記した選択肢や具体的な質問を含めて対話を前進させてください。
-4. 学術的なカウンセリング理論に根差した、対等かつ温かい寄り添いの言葉かけを行ってください。${choiceRule}`;
+3. 【重要：自然な問いかけで前進】共感の後に、相手が自分の言葉で答えやすい具体的な問いかけを1つだけ自然に添えて対話を前進させてください。
+4. 学術的なカウンセリング理論に根差した、対等かつ温かい寄り添いの言葉かけを行ってください。${dialogueRule}`;
     }
 
     if (fluencyContext) {
@@ -668,28 +694,33 @@ ${historyText}`;
 
 async function handleGenerateSuggestions(payload: { messages: ChatMessage[], currentDraft?: string }) {
     const { messages, currentDraft } = payload;
-    const historyText = messages.slice(-6).map(m => `${(m.author as string) === 'user' || m.author === MessageAuthor.USER ? 'クライアント' : 'AI'}: ${m.text}`).join('\n');
-    const prompt = `あなたは相談者の思考を深めるパートナーとして、相談者が次に「自分の言葉で語りたくなる具体的な内省の切り口」を予測するアシスタントです。
-対話履歴（特に直前のAIの問いかけの意図）と、相談者が現在入力中のテキスト（ドラフト）を深く読み解き、相談者が語りたい具体的な場面・エピソード・感情を補完する自然な発言候補を3つと、対話の進捗度（0.0〜1.0）をJSON形式で出力してください。
+    const evaluationMessages = messages.slice(-HANDOFF_RULES.EVALUATION_HISTORY_WINDOW);
+    const userMessageCount = evaluationMessages.filter(m => (m.author as string) === 'user' || m.author === MessageAuthor.USER).length;
+    const historyText = evaluationMessages.map(m => `${(m.author as string) === 'user' || m.author === MessageAuthor.USER ? 'クライアント' : 'AI'}: ${m.text}`).join('\n');
+    const handoffSection = buildHandoffCriteriaPromptSection();
+    const prompt = `あなたは相談者の思考を深めるパートナーとして、直前のAIの問いかけに対して相談者が「そのままタップして答えられる具体的な回答候補（HINT選択肢）」を予測するアシスタントです。
+対話本文には選択肢が書かれていないため、このHINTが相談者にとって重要な回答の助けになります。
+対話履歴（特に直前のAIの問いかけの意図）と、相談者が現在入力中のテキスト（ドラフト）を深く読み解き、次の3つをJSON形式で出力してください。
+1. 直前のAIの問いかけに自然に答えられる具体的な選択肢・切り口（3つ）
+2. キャリアコンサルタントへ引き継ぐための情報充足チェックリスト（handoffChecklist）
+3. 対話の進捗度（readinessScore: 0.0〜1.0）
 
 【サジェスト生成の厳格なルール】
 1. 機械的な定型句（「〜ということについて」「〜と感じる理由」「具体的には...」「話せてすっきりした」など）は【絶対禁止】です。
-2. 相談者が入力中のテキスト（ドラフト: 例「ガンプラの作成」「料理」「データ集計」等）がある場合、その【入力キーワードを主語や対象として必ず候補文中に自然に組み込んで】ください（キーワードを削って主語不明の抽象文にしないこと）。
+2. 3つの候補はそれぞれ異なる視点（例：自分の生活や気持ち／周囲や仕事との関係／まだイメージが湧かない等）にして、相談者が「これが近い」と選びやすくしてください。
+3. 相談者が入力中のテキスト（ドラフト: 例「ガンプラの作成」「料理」「データ集計」等）がある場合、その【入力キーワードを主語や対象として必ず候補文中に自然に組み込んで】ください（キーワードを削って主語不明の抽象文にしないこと）。
    - 良い例（AI:「時間を忘れて集中できた場面は？」 入力中:「ガンプラの作成」の場合）:
      - 「ガンプラの作成で、パーツを一つひとつ丁寧に組み立てている時」
      - 「ガンプラの作成で、細かい塗装やヤスリがけに無心で没頭できる時間」
      - 「ガンプラの作成で、設計図通りに形になって完成した時の達成感」
    - 悪い例（主語抜け・先読みしすぎ）:
      - 「細かい作業や細部まで妥協しない丁寧さ」（何の話か分からず、強みの結論へ先読みしすぎ）
-3. 過去の体験・楽しい作業・エピソードの深掘り段階では、いきなり「〜な集中力」「〜な構成力」といった【抽象的な強みラベルや自己PRの結論へ先読みジャンプしない】でください。まずは相談者が思い出したい「具体的な場面・工程・作業の瞬間」を第一候補として提示してください。
-4. AIとしての助言ではなく、相談者が一人称で選択してそのまま発言できる自然な日本語表現（25文字以内程度）にしてください。
-5. セッション初期〜中盤で「話せてすっきりした」「まとめたい」といった唐突な終了表現を出力しないこと。
-6. 先頭に番号（1. や - ）や記号を絶対につけないこと。
+4. 過去の体験・楽しい作業・エピソードの深掘り段階では、いきなり「〜な集中力」「〜な構成力」といった【抽象的な強みラベルや自己PRの結論へ先読みジャンプしない】でください。まずは相談者が思い出したい「具体的な場面・工程・作業の瞬間」を第一候補として提示してください。
+5. AIとしての助言ではなく、相談者が一人称で選択してそのまま発言できる自然な日本語表現（25文字以内目安・最大32文字）にしてください。
+6. セッション初期〜中盤で「話せてすっきりした」「まとめたい」といった唐突な終了表現を出力しないこと。
+7. 先頭に番号（1. や ① や - ）や記号を絶対につけないこと。
 
-【進捗度(readinessScore) of 基準】
-0.0-0.3: まだ挨拶や導入のみ。発散が必要。
-0.4-0.6: 主要な悩みや状況が語られ始め、具体性が増してきた。
-0.7-1.0: 悩み、背景、理想が概ね共有され、まとめや専門家への相談に適した状態。
+${handoffSection}
 
 履歴:
 ${historyText}
@@ -701,6 +732,8 @@ ${historyText}
         "これまでの経験やエピソードを振り返ってみる",
         "これからどうしていきたいか、希望を整理してみる"
     ];
+    const fallbackChecklist = inferHandoffChecklistHeuristically(evaluationMessages);
+    const fallbackEval = evaluateHandoffReadiness(fallbackChecklist, userMessageCount);
 
     try {
         const result = await fetchGeminiWithRetry((modelName) => getAIClient().models.generateContent({
@@ -712,9 +745,20 @@ ${historyText}
                     type: Type.OBJECT,
                     properties: { 
                         suggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        readinessScore: { type: Type.NUMBER }
+                        readinessScore: { type: Type.NUMBER },
+                        handoffChecklist: {
+                            type: Type.OBJECT,
+                            properties: {
+                                theme: { type: Type.BOOLEAN },
+                                situation: { type: Type.BOOLEAN },
+                                values: { type: Type.BOOLEAN },
+                                constraints: { type: Type.BOOLEAN },
+                                specificity: { type: Type.BOOLEAN }
+                            },
+                            required: ["theme", "situation", "values", "constraints", "specificity"]
+                        }
                     },
-                    required: ["suggestions", "readinessScore"]
+                    required: ["suggestions", "readinessScore", "handoffChecklist"]
                 },
                 ...buildThinkingConfig(modelName, ThinkingLevel.LOW)
             }
@@ -741,10 +785,13 @@ ${historyText}
             suggestions = fallbackSuggestions;
         }
 
-        const readinessScore = typeof parsed.readinessScore === 'number' ? Math.max(0, Math.min(1, parsed.readinessScore)) : 0.5;
+        const handoffChecklist = parsed.handoffChecklist
+            ? normalizeHandoffChecklist(parsed.handoffChecklist)
+            : fallbackChecklist;
+        const readinessScore = evaluateHandoffReadiness(handoffChecklist, userMessageCount).readinessScore;
 
-        return { suggestions, readinessScore };
+        return { suggestions, readinessScore, handoffChecklist };
     } catch {
-        return { suggestions: fallbackSuggestions, readinessScore: 0.5 };
+        return { suggestions: fallbackSuggestions, readinessScore: fallbackEval.readinessScore, handoffChecklist: fallbackChecklist };
     }
 }

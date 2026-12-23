@@ -1,81 +1,104 @@
 
-// config/aiAssistants.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// config/aiAssistants.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import React from 'react';
 import { AIAssistant } from '../types';
 import { 
-  BanImageAvatar, BAN_AVATAR_IMAGES, MinaImageAvatar, MINA_AVATAR_IMAGES, FemaleAvatar2, MaleAvatar2, FemaleAvatar3, MaleAvatar3,
-  MochiImageAvatar, MOCHI_AVATAR_IMAGES, CocoImageAvatar, COCO_AVATAR_IMAGES, SoraImageAvatar, SORA_AVATAR_IMAGES, LeoImageAvatar, LEO_AVATAR_IMAGES, MaronImageAvatar, MARON_AVATAR_IMAGES, PugAvatar,
+  BanImageAvatar, BAN_AVATAR_IMAGES, MinaImageAvatar, MINA_AVATAR_IMAGES,
+  SaraImageAvatar, SARA_AVATAR_IMAGES, KenImageAvatar, KEN_AVATAR_IMAGES,
+  MochiImageAvatar, MOCHI_AVATAR_IMAGES, CocoImageAvatar, COCO_AVATAR_IMAGES,
+  SoraImageAvatar, SORA_AVATAR_IMAGES, LeoImageAvatar, LEO_AVATAR_IMAGES,
+  MaronImageAvatar, MARON_AVATAR_IMAGES, BiscuitImageAvatar, BISCUIT_AVATAR_IMAGES,
   KotetsuImageAvatar, KOTETSU_AVATAR_IMAGES
 } from '../components/AIAvatar';
 
+/** 過去の保存履歴・エクスポートHTMLの旧人間IDと正規化後IDの対応表 */
+export const LEGACY_HUMAN_ID_MAP: Record<string, string> = {
+  human_female_1: 'human_mina',
+  human_female_2: 'human_mina',
+  human_female_3: 'human_sara',
+  human_male_1: 'human_ban',
+  human_male_2: 'human_ban',
+  human_male_3: 'human_ken',
+};
+
+/** 過去の保存履歴・エクスポートHTMLの旧わんこIDと正規化後IDの対応表 */
+export const LEGACY_DOG_ID_MAP: Record<string, string> = {
+  dog_shiba_1: 'dog_mochi',
+  dog_poodle_1: 'dog_coco',
+  dog_corgi_1: 'dog_sora',
+  dog_retriever_1: 'dog_leo',
+  dog_husky_1: 'dog_maron',
+  dog_pug_1: 'dog_mochi',
+};
+
 export const ASSISTANTS: AIAssistant[] = [
-  // Human Avatars - Fixed Gender-Name Alignment
+  // Human Avatars (5表情画像連動・均等抽選 各25%)
   { 
-    id: 'human_female_1',
+    id: 'human_mina',
     type: 'human', 
+    accent: 'violet',
     title: "エンパシー・ナビゲーター",
     nameOptions: ['MINA'],
     description: "温かな傾聴力と柔らかな視点であなたの想いに寄り添い、心地よく本音を引き出すキャリアパートナーです。",
     avatarComponent: React.createElement(MinaImageAvatar),
     imageUrl: MINA_AVATAR_IMAGES.neutral,
     avatarImages: MINA_AVATAR_IMAGES,
+    tier: 'regular',
   },
   { 
-    id: 'human_male_1',
+    id: 'human_sara',
     type: 'human', 
+    accent: 'rose',
+    title: "キャリア・ナビゲーター",
+    nameOptions: ['SARA'],
+    description: "上品な安心感と明るい対話で気持ちをほぐし、あなたの経験や強みを前向きな選択肢へと整理するパートナーです。",
+    avatarComponent: React.createElement(SaraImageAvatar),
+    imageUrl: SARA_AVATAR_IMAGES.neutral,
+    avatarImages: SARA_AVATAR_IMAGES,
+    tier: 'regular',
+  },
+  { 
+    id: 'human_ban',
+    type: 'human', 
+    accent: 'sky',
     title: "インサイト・アーキテクト",
     nameOptions: ['BAN'],
     description: "あなたの内なる声と言語化されない強みを繋ぎ合わせ、新しいキャリアの設計図を描きます。",
     avatarComponent: React.createElement(BanImageAvatar),
     imageUrl: BAN_AVATAR_IMAGES.neutral,
     avatarImages: BAN_AVATAR_IMAGES,
+    tier: 'regular',
   },
   { 
-    id: 'human_female_2',
+    id: 'human_ken',
     type: 'human', 
-    title: "グロース・カタリスト",
-    nameOptions: ['ハルカ', 'ナナミ', 'ユイ', 'ミサキ'],
-    description: "ポジティブな視座の転換を促し、挑戦への不安を確信へと変える対話を得意とします。",
-    avatarComponent: React.createElement(FemaleAvatar2)
+    accent: 'emerald',
+    title: "グロース・メンター",
+    nameOptions: ['KEN'],
+    description: "穏やかな包容力と確かな視点で話を受け止め、これから踏み出す具体的な一歩を一緒に描く頼れるメンターです。",
+    avatarComponent: React.createElement(KenImageAvatar),
+    imageUrl: KEN_AVATAR_IMAGES.neutral,
+    avatarImages: KEN_AVATAR_IMAGES,
+    tier: 'regular',
   },
-  { 
-    id: 'human_male_2',
-    type: 'human', 
-    title: "マーケット・アナリスト",
-    nameOptions: ['レン', 'ハルト', 'ユウキ', 'タクミ'],
-    description: "市場の動向と個人のポテンシャルを掛け合わせ、最も合理的なキャリアパスを提案します。",
-    avatarComponent: React.createElement(MaleAvatar2)
-  },
-  { 
-    id: 'human_female_3',
-    type: 'human', 
-    title: "リード・メンター",
-    nameOptions: ['シオリ', 'マドカ', 'トモコ', 'キョウコ'],
-    description: "数多くの事例を経験した叡智に基づき、長期的な視点からあなたの人生の航路を照らします。",
-    avatarComponent: React.createElement(FemaleAvatar3)
-  },
-  { 
-    id: 'human_male_3',
-    type: 'human', 
-    title: "テック・スペシャリスト",
-    nameOptions: ['ケンジ', 'シンジ', 'リョウ', 'ダイスケ'],
-    description: "専門職やIT業界の潮流に精通し、具体的で実用的なスキルセットの構築を支援します。",
-    avatarComponent: React.createElement(MaleAvatar3)
-  },
-  // Dog Avatars - RESTRICTED FROM CHANGES
+  // Dog Avatars (5表情画像連動・通常6枠 合計85%＋特別枠 虎徹 15%)
   {
-    id: 'dog_shiba_1',
+    id: 'dog_mochi',
     type: 'dog',
-    title: "相談わんこ (モチ)",
-    nameOptions: ['モチ'],
+    breed: '柴犬',
+    tier: 'regular',
+    title: "相談わんこ (もち)",
+    nameOptions: ['もち'],
     description: "チェックのバンダナが似合う、元気いっぱいの柴犬。あたたかな笑顔とポジティブな対話であなたを力強く励まします。",
     avatarComponent: React.createElement(MochiImageAvatar),
     imageUrl: MOCHI_AVATAR_IMAGES.neutral,
     avatarImages: MOCHI_AVATAR_IMAGES,
   },
   {
-    id: 'dog_poodle_1',
+    id: 'dog_coco',
     type: 'dog',
+    breed: 'トイプードル',
+    tier: 'regular',
     title: "相談わんこ (ココ)",
     nameOptions: ['ココ'],
     description: "大きなピンクリボンがチャームポイントのトイプードル。ふわっと優しい笑顔と軽やかな傾聴で、あなたの気持ちを丁寧に受け止めます。",
@@ -84,8 +107,10 @@ export const ASSISTANTS: AIAssistant[] = [
     avatarImages: COCO_AVATAR_IMAGES,
   },
   {
-    id: 'dog_corgi_1',
+    id: 'dog_sora',
     type: 'dog',
+    breed: 'ミニチュア・シュナウザー',
+    tier: 'regular',
     title: "相談わんこ (ソラ)",
     nameOptions: ['ソラ'],
     description: "チェックのマフラーがお気に入りのミニチュア・シュナウザー。あなたの気持ちに明るく寄り添い、前向きな一歩を応援します。",
@@ -94,8 +119,10 @@ export const ASSISTANTS: AIAssistant[] = [
     avatarImages: SORA_AVATAR_IMAGES,
   },
   {
-    id: 'dog_retriever_1',
+    id: 'dog_leo',
     type: 'dog',
+    breed: 'ゴールデンレトリバー',
+    tier: 'regular',
     title: "相談わんこ (レオ)",
     nameOptions: ['レオ'],
     description: "チェックのマフラーとアーガイル柄ニットが似合うゴールデンレトリバー。知的で穏やかな包容力で、あなたのどんな話も優しく受け止めます。",
@@ -104,8 +131,10 @@ export const ASSISTANTS: AIAssistant[] = [
     avatarImages: LEO_AVATAR_IMAGES,
   },
   {
-    id: 'dog_husky_1',
+    id: 'dog_maron',
     type: 'dog',
+    breed: 'コーギー',
+    tier: 'regular',
     title: "相談わんこ (マロン)",
     nameOptions: ['マロン'],
     description: "ケーブル編みのケープと肉球ボタンのリボンがチャームポイントのコーギー。豊かな表情と温かな寄り添いで、あなたの気持ちを明るく受け止めます。",
@@ -114,16 +143,24 @@ export const ASSISTANTS: AIAssistant[] = [
     avatarImages: MARON_AVATAR_IMAGES,
   },
   {
-    id: 'dog_pug_1',
+    id: 'dog_biscuit',
     type: 'dog',
-    title: "相談わんこ (パグ)",
-    nameOptions: ['ぷく', 'ゴン', 'まる'],
-    description: "癒やしの専門犬。あなたの心をほっこり解きほぐします。",
-    avatarComponent: React.createElement(PugAvatar)
+    breed: 'フレンチブルドッグ',
+    tier: 'regular',
+    title: "相談わんこ (ビスケット)",
+    nameOptions: ['ビスケット'],
+    description: "骨チャーム付きのケーブル編みケープがおしゃれなフレンチブルドッグ。愛嬌たっぷりの表情と穏やかな傾聴で、あなたの本音にそっと寄り添います。",
+    avatarComponent: React.createElement(BiscuitImageAvatar),
+    imageUrl: BISCUIT_AVATAR_IMAGES.neutral,
+    avatarImages: BISCUIT_AVATAR_IMAGES,
   },
   {
     id: 'dog_kotetsu',
     type: 'dog',
+    breed: 'チワプー（MIX）',
+    tier: 'special',
+    selectionProbability: 0.15,
+    hasPopOut: true,
     title: "相談わんこ (虎徹)",
     nameOptions: ['虎徹'],
     description: "ちわわ＋プードルのMIX犬（チワプー）。最高レベルの寄り添い力で、あなたの心に優しく深く、ずっと寄り添い続けます。",

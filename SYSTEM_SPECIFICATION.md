@@ -1,5 +1,5 @@
 # システム詳細仕様書：自己完結型AIキャリアカウンセリング・サポートシステム
-**System Specification Document - Version 7.13**
+**System Specification Document - Version 7.20**
 
 ---
 
@@ -872,6 +872,141 @@ AIが「番号でも〜」と案内した際に画面上で番号（`1. 2. 3.`�
     *   `rounded-full overflow-hidden` の円枠内レイヤー（背景・オーラ・通常表情 `happy / curious / thinking / reassure`）と、その外側（`z-30`, `-inset-[10%]`, `pointer-events-none`）に配置する**立体ポップアウト透過レイヤー**を分離。
     *   ポップアウトレイヤーには `drop-shadow(0 5px 8px rgba(120, 53, 15, 0.18))` を付与し、両手が実UIの `border-8` 円枠の手前に乗っている立体感を表現（チャット欄の小円 `isCompact` 表示時はレイアウト崩れ防止のため円内クリップを維持し、`KOTETSU_FRAMING` の `compactScale: 1.08` で最適化）。
 *   **選択画面連携（`views/AvatarSelectionView.tsx`）**: `isKotetsu` 判定時に外枠を `overflow-visible` へ切り替え、パートナー選択カード上でも両手と耳がアンバー円枠から立体的に飛び出す表示に対応。
+
+---
+
+## 40. Geminiモデル構成最新化・ストリーミングタイムアウト整合化仕様 (v7.14)
+対話ストリーミング初回接続時の `UPSTREAM_TIMEOUT_gemini-4-hydrogen_init_8000ms` エラー解消を目的としたモデル設定およびタイムアウト設計の最新化仕様。
+
+### ① 有効モデル構成（`api/gemini-proxy.ts`, `constants.ts`）
+*   **対話用（`CHAT_MODEL`）**: `gemini-helium`（高速応答、`buildThinkingConfig` で `ThinkingLevel.LOW` を適用）。
+*   **分析用（`ANALYSIS_MODEL`）**: `gemini-4-hydrogen`（`ThinkingLevel.MEDIUM` を適用）。
+*   **補助・フォールバック用（`LITE_MODEL`）**: `gemini-3.5-flash-lite`（旧 `gemini-3.1-flash-lite` から更新）。
+
+### ② サーバー・クライアント間タイムアウト整合化と安全性向上
+*   **サーバー側（`api/gemini-proxy.ts`）**: `STREAM_INIT_TIMEOUT_MS = 20000`, `STREAM_FIRST_CHUNK_TIMEOUT_MS = 20000`, `STREAM_NEXT_CHUNK_TIMEOUT_MS = 25000`, `NON_STREAM_TIMEOUT_MS = 25000` を定数定義。`withAttemptTimeout` で遅延Reject保護（`.catch(() => {})`）を行い、ストリーム中断時は `iterator.return()` でクリーンアップ。フォールバック予定の初回失敗は `console.warn` とし、最終失敗のみ `console.error` で出力。
+*   **クライアント側（`services/geminiService.ts`）**: `STREAM_CHUNK_TIMEOUT_MS = 30000`、`getStreamingChatResponse` 接続タイムアウト `30000ms`、`fetchStreamAndAccumulateJSON` `50000ms`（チャンク `35000ms`）、`generateSummary` `45000ms`、`generateSuggestions` `20000ms` へ整合化し、`readChunkWithTimeout` にも遅延Reject保護を追加。
+
+---
+
+## 41. キャリアコンサルタント引き継ぎ基準の一元管理仕様 (v7.15 案A)
+発話回数ベースだったまとめ／引き継ぎ判定を廃止し、キャリアコンサルタントの初回インテーク面談に必要な **必須3項目＋補助2項目** のチェックリスト判定へ刷新した仕様。単一の設定ファイル `config/handoffCriteria.ts` で全レイヤーを一元管理する。
+
+### ① 判定項目（`HANDOFF_CRITERIA`）
+*   **必須3項目（すべて充足で引き継ぎOK・緑ボタン有効化）**:
+    *   `theme`（相談テーマ・主訴）
+    *   `situation`（現状・背景・事実）
+    *   `values`（感情・価値観・本音）
+*   **補助2項目（必須3項目＋補助1項目以上充足で強調ハイライト）**:
+    *   `constraints`（希望・制約条件）
+    *   `specificity`（本人の言葉・具体性）
+
+### ② 共通ルール・連動レイヤー（`HANDOFF_RULES`, `HANDOFF_UI_LABELS`）
+*   **下限・安全網**: `MIN_USER_MESSAGES_FOR_READY = 2`（誤タップ防止）、`HIGHLIGHT_OPTIONAL_MET_COUNT = 1`（強調案内）、`SAFETY_NET_USER_MESSAGES = 12`（長時間の未達成時でもまとめチップを表示）、`EVALUATION_HISTORY_WINDOW = 20`（AI判定に送信する履歴長）。
+*   **AI・モック・UI同期**: `api/gemini-proxy.ts` は `buildHandoffCriteriaPromptSection()` をプロンプトへ埋め込み、`handoffChecklist` を返却。`services/geminiService.ts` / `services/mockGeminiService.ts` / `views/UserView.tsx` / `components/ActionFooter.tsx` がすべて同じヘルパーとラベルを参照する（セッション内では一度充足した項目を維持するマージ方式、終了時にリセット、再開時に再推定）。
+
+---
+
+## 42. 「もち」ひらがな表記統一・旧SVGアバター削除整理仕様 (v7.16)
+全稼働パートナーが5表情画像連動アバターへ統一されたことに伴い、表記の統一および不要な旧SVG資産の整理を実施。
+
+### ① 名前表記統一
+*   `dog_shiba_1` の表示名・内部名をカタカナ「モチ」からひらがな **「もち」** へ統一（`config/aiAssistants.ts`, `components/AIAvatar.tsx`）。
+
+### ② アクティブパートナー構成（全8体・すべて5表情画像連動）
+*   **人間（2名・各50%）**: `human_female_1`（MINA）、`human_male_1`（BAN）
+*   **わんこ（6匹・通常5枠85%＋虎徹15%）**: `dog_shiba_1`（もち）、`dog_poodle_1`（ココ）、`dog_corgi_1`（ソラ）、`dog_retriever_1`（レオ）、`dog_husky_1`（マロン）、`dog_kotetsu`（虎徹・特別枠15% / 通常ポーズのみ立体ポップアウト）
+
+### ③ 不要な旧SVGアバターの削除と履歴互換
+*   `config/aiAssistants.ts` から `human_female_2`, `human_male_2`, `human_female_3`, `human_male_3`, `dog_pug_1` を削除。
+*   `components/AIAvatar.tsx` から未使用のSVG部品（`DynamicEyes` 等）・旧SVGアバター（`FemaleAvatar1〜3`, `MaleAvatar2〜3`, `PugAvatar`）・未使用エイリアスラッパーを削除し、過去の保存データが旧IDを参照する場合のみ `dog_*` → `MochiImageAvatar`、それ以外 → `MinaImageAvatar` へ安全にフォールバック。
+*   `data/sampleData.ts` の旧 `human_female_2` 参照を `human_female_1` へ更新。
+
+---
+
+## 43. フレンチブルドッグ「ビスケット」5表情アバター追加仕様 (v7.17)
+新しいマスコットデザインシート（`public/assets/aistudio/________________________b48ed58b.png`）より、フレンチブルドッグ **「ビスケット」** を通常わんこ6枠目（`dog_biscuit`）として5表情画像連動アバターで追加。
+
+### ① 画像アセット（`public/assets/avatars/biscuit_*.png` / 512×512 PNG・純白背景 `#FFFFFF`）
+*   シート2段目の顔アップ群から行全体の連結成分解析で隣接カットの干渉なく抽出し、吹き出し（`?`）・`ZZZ`・黄色集中線・罫線を除去して整形。
+    *   `neutral`: 2段目左1（穏やかな正面の微笑み）
+    *   `happy`: 2段目左2（目を閉じた満面の笑顔）
+    *   `curious`: 2段目左4（首かしげ傾聴表情）
+    *   `thinking`: 2段目左5（上を見上げる思案表情）
+    *   `reassure`: 2段目右端（目をつむって寄り添う寝顔）
+
+### ② アクティブパートナー構成（全9体・すべて5表情画像連動）
+*   **人間（2名・各50%）**: `human_female_1`（MINA）、`human_male_1`（BAN）
+*   **わんこ（7匹・通常6枠85%＋虎徹15%）**: `dog_shiba_1`（もち）、`dog_poodle_1`（ココ）、`dog_corgi_1`（ソラ）、`dog_retriever_1`（レオ）、`dog_husky_1`（マロン）、`dog_biscuit`（ビスケット・新設）、`dog_kotetsu`（虎徹・特別枠15% / 通常ポーズのみ立体ポップアウト）
+*   通常わんこ6枠は均等抽選（各約14.2%）となる。
+
+### ③ 実装箇所
+*   `components/AIAvatar.tsx`: `BISCUIT_AVATAR_IMAGES`、`BISCUIT_FRAMING`、`BiscuitImageAvatar`、および `renderAvatar` の `case 'dog_biscuit':` を追加。
+*   `config/aiAssistants.ts`: `ASSISTANTS` 配列に `dog_biscuit`（`title: "相談わんこ (ビスケット)"`, `nameOptions: ['ビスケット']`）を追加。
+
+---
+
+## 44. わんこパートナー枠整理・ID正規化・抽選設定一元化仕様 (v7.18)
+過去のSVG枠流用によって生じていた犬種とIDのねじれ、および出現確率・ポップアウト判定のハードコードを解消し、管理性を向上。
+
+### ① 名前ベース正規化ID一覧（全7頭）
+| 名前 | 犬種（`breed`） | 正規化ID | 旧互換ID（`LEGACY_DOG_ID_MAP`） | 枠（`tier`） | 出現率 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| もち | 柴犬 | `dog_mochi` | `dog_shiba_1`, `dog_pug_1` | `regular` | 通常6枠計85%（各約14.2%） |
+| ココ | トイプードル | `dog_coco` | `dog_poodle_1` | `regular` | 通常6枠計85%（各約14.2%） |
+| ソラ | ミニチュア・シュナウザー | `dog_sora` | `dog_corgi_1` | `regular` | 通常6枠計85%（各約14.2%） |
+| レオ | ゴールデンレトリバー | `dog_leo` | `dog_retriever_1` | `regular` | 通常6枠計85%（各約14.2%） |
+| マロン | コーギー | `dog_maron` | `dog_husky_1` | `regular` | 通常6枠計85%（各約14.2%） |
+| ビスケット | フレンチブルドッグ | `dog_biscuit` | （新規） | `regular` | 通常6枠計85%（各約14.2%） |
+| 虎徹 | チワプー（MIX） | `dog_kotetsu` | （既存統一） | `special` | `selectionProbability: 0.15`（`hasPopOut: true`） |
+
+### ② 過去データ互換およびデータ駆動抽選
+*   `components/AIAvatar.tsx`: `LEGACY_DOG_KEY_ALIASES` により、過去の保存履歴・エクスポートHTMLに含まれる旧わんこIDを正規化IDへ自動解決して描画。
+*   `types.ts`: `AIAssistant` に任意フィールド `breed` / `tier` / `selectionProbability` / `hasPopOut` を追加。
+*   `views/AvatarSelectionView.tsx`: 特定IDのハードコードを撤廃し、`config/aiAssistants.ts` のメタデータに基づいて特別枠の累積確率抽選・立体ポップアウト・プレミアムバッジ表示を制御。
+*   `data/sampleData.ts`: `dog_shiba_1` → `dog_mochi`、`dog_poodle_1` → `dog_coco` へ更新。
+
+---
+
+## 45. 人間パートナー「SARA」「KEN」追加＆ID名前ベース統一仕様 (v7.19)
+人間パートナーに新キャラクター2名（`SARA`・`KEN`）を5表情画像連動アバターとして追加し、既存の `MINA`・`BAN` を含め全11体（人間4名・わんこ7頭）すべてを名前ベースID・データ駆動管理へ統一。
+
+### ① 人間パートナー一覧（全4名・均等抽選 各25%）
+| 名前 | 肩書 | 正規化ID | アクセント | 旧互換ID（`LEGACY_HUMAN_ID_MAP`） |
+| :--- | :--- | :--- | :--- | :--- |
+| MINA | エンパシー・ナビゲーター | `human_mina` | `violet` | `human_female_1`, `human_female_2` |
+| SARA | キャリア・ナビゲーター | `human_sara` | `rose` | `human_female_3` |
+| BAN | インサイト・アーキテクト | `human_ban` | `sky` | `human_male_1`, `human_male_2` |
+| KEN | グロース・メンター | `human_ken` | `emerald` | `human_male_3` |
+
+### ② 追加画像アセット（512×512 PNG・純白背景 `#FFFFFF`）
+*   **SARA**（`public/assets/avatars/sara_*.png` / 元画像 `public/assets/aistudio/_______b0036f68.png`）
+    *   `neutral`: メイン立ち絵（連結成分抽出により左スウォッシュ・黄線・右ノイズを除去）
+    *   `happy`: 2段目左1（両手で喜ぶ笑顔） / `curious`: 2段目左3（傾聴、`!` 除去） / `thinking`: 2段目左4（思案、`?` 除去） / `reassure`: 2段目右端（安心顔、黄線除去）
+*   **KEN**（`public/assets/avatars/ken_*.png` / 元画像 `public/assets/aistudio/_______877a23a8.png`）
+    *   `neutral`: メイン立ち絵（連結成分抽出によりテキスト・バッジ・薄ミント背景を完全除去）
+    *   `happy`: `Expressions` 左1 / `curious`: `Expressions` 左2（傾聴） / `thinking`: `Expressions` 左3（思案、`?` 除去） / `reassure`: `Action Poses` 右端（安心顔）
+
+### ③ データ駆動配色・旧ID互換
+*   `types.ts` / `config/aiAssistants.ts`: `accent`（`'sky' | 'violet' | 'rose' | 'emerald' | 'amber'`）を追加。
+*   `components/AIAvatar.tsx`: `rose` / `emerald` オーラ＆リングを追加、`LEGACY_KEY_ALIASES` により旧人間・わんこIDを自動解決。
+*   `views/AvatarSelectionView.tsx`: `humanThemeMap` により4名の配色・バッジ・表示名をデータ駆動で描画。
+*   `data/sampleData.ts`: `human_male_1` → `human_ban`、`human_female_1` → `human_mina` へ更新。
+
+---
+
+## 46. 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定仕様 (v7.20)
+チャット本文内に番号付き選択肢や機械的な番号復唱が出力され、さらにHINT欄にも同内容が重複表示される課題を解消するため、対話本文と選択肢HINTの責務を明確に分離。
+
+### ① 対話本文の自然化（`api/gemini-proxy.ts`）
+*   `handleChat` の `dialogueRule` を刷新し、番号付きリスト（`1.` / `2.` / `3.` / `①` / `1️⃣`）、箇条書きの選択メニュー、「次の中から近いものを教えてください」等の出力を禁止。
+*   人間・通常わんこ・虎徹の3系統すべてで、①温かく自然な共感・受容（1〜2段落程度）＋②1つの自然な問いかけのみで構成。
+*   ユーザーが数字や短い候補文を送った際も、`『2. ○○』を選んでくれてありがとう` のような番号・全文の機械的復唱を廃止し、意味を自分の言葉で受け止めて深掘りする。
+
+### ② 毎ターンHINT専用生成・引き継ぎ基準AI判定（`api/gemini-proxy.ts`, `views/UserView.tsx`）
+*   `views/UserView.tsx` の応答後処理で、`extractSuggestionsFromAiText` によるAPIスキップを廃止し、毎ターン `generateSuggestions`（`AbortController` キャンセル制御付き）を実行。
+*   これにより直前のAI問いかけに対する異なる3視点の一人称HINT候補（各25文字以内目安・最大32文字、番号・記号なし）が毎回HINT欄に表示されるとともに、キャリアコンサルタント引き継ぎ基準（必須3項目＋補助2項目）のAI精密判定も毎ターン更新される。
+*   API失敗時や旧会話履歴では、安全フォールバックとして `extractSuggestionsFromAiText` およびローカル簡易推定を利用。
 
 ---
 

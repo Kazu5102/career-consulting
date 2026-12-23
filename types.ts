@@ -1,6 +1,15 @@
 
-// types.ts - v7.13 - 2026-11-29 - 案A: 虎徹「両手枠外飛び出し」立体ポップアウトアバター導入・透過レイヤー実装
+// types.ts - v7.20 - 2026-12-22 - 本文の選択肢廃止・HINT集約＆毎ターン引き継ぎ判定実行
 import type React from 'react';
+import type { HandoffChecklist } from './config/handoffCriteria.ts';
+
+export type { HandoffChecklist };
+
+export interface SuggestionsResponse {
+  suggestions: string[];
+  readinessScore: number;
+  handoffChecklist: HandoffChecklist;
+}
 
 export const STORAGE_VERSION = 2;
 
@@ -101,6 +110,16 @@ export interface AIAssistant {
     curious?: string;
     reassure?: string;
   };
+  /** 犬種ラベル（管理・仕様同期用） */
+  breed?: string;
+  /** 選出枠種別（未指定は通常枠 regular 扱い） */
+  tier?: 'regular' | 'special';
+  /** 特別枠の個別出現確率（0〜1）。未指定時は通常枠で均等配分 */
+  selectionProbability?: number;
+  /** 円枠から飛び出す立体ポップアウト表現を使うか */
+  hasPopOut?: boolean;
+  /** 選択画面・アバターリングのアクセントテーマ */
+  accent?: 'sky' | 'violet' | 'rose' | 'emerald' | 'amber';
 }
 
 export interface ChartDataPoint {
